@@ -1,0 +1,49 @@
+/* Pitch Exchange design tokens */
+:root {
+  /* Palette and borders */
+  --ink: #131313;
+  --ink-2: #1d1d1c;
+  --ink-3: #2a2a28;
+  --cream: #faf5e8;
+  --cream-dim: #e6dfcd;
+  --yellow: #fedd03;
+  --red: #f62d19;
+  --blue: #033bf4;
+  --line: rgba(250, 245, 232, 0.16);
+  --line-dark: rgba(19, 19, 19, 0.16);
+  --surface-hover: rgba(250,245,232,.06);
+  --surface-subtle: rgba(250,245,232,.08);
+  --surface-highlight: rgba(254,221,3,.08);
+
+  /* Typography */
+  --ff-display: "Archivo", "Helvetica Neue", Helvetica, sans-serif;
+  --ff-body: "Outfit", system-ui, sans-serif;
+  --ff-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-size-body: clamp(15px, .55vw + 13px, 17px);
+  --line-height-body: 1.6;
+
+  /* Spacing and layout */
+  --pad: clamp(16px, 4.5vw, 64px);
+  --maxw: 1320px;
+  --space-panel: clamp(18px, 2.2vw, 28px);
+  --space-poster: clamp(20px, 2.6vw, 34px);
+
+  /* Corner radii */
+  --radius-tight: 2px;
+  --radius-control: 3px;
+  --radius-panel: 4px;
+  --radius-pill: 100px;
+
+  /* Shadows */
+  --shadow-primary: 0 10px 0 -4px rgba(0,0,0,.55), 0 18px 40px -18px rgba(254,221,3,.85);
+  --shadow-primary-hover: 0 16px 0 -6px rgba(0,0,0,.55), 0 26px 60px -18px rgba(254,221,3,.9);
+  --shadow-poster: 14px 14px 0 var(--blue);
+  --shadow-selected: 8px 8px 0 var(--red);
+  --shadow-receipt: 10px 10px 0 var(--blue);
+
+  /* Motion */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --ease-io: cubic-bezier(.65, 0, .35, 1);
+  --duration-fast: .3s;
+  --duration-standard: .45s;
+}

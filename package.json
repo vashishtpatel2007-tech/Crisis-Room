@@ -2,12 +2,33 @@
   "name": "crisis-rooms",
   "private": true,
   "version": "1.0.0",
-  "workspaces": ["frontend", "backend"],
+  "workspaces": [
+    "2/frontend",
+    "2/backend"
+  ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev -w backend\" \"npm:dev -w frontend\"",
-    "build": "npm run build -w backend && npm run build -w frontend",
-    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
-    "test": "npm run test -w backend && npm run test -w frontend"
+    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev -w 2/backend\" \"npm:dev -w 2/frontend\"",
+    "build": "npm run build -w 2/backend && npm run build -w 2/frontend && npm run build:event",
+    "typecheck": "npm run typecheck -w 2/backend && npm run typecheck -w 2/frontend && tsc --noEmit -p event.tsconfig.json",
+    "test": "npm run test -w 2/backend && npm run test -w 2/frontend",
+    "dev:event": "vite --config event.vite.config.ts",
+    "dev:event:mock": "vite --config event.vite.config.ts --mode mock",
+    "build:event": "tsc --noEmit -p event.tsconfig.json && vite build --config event.vite.config.ts",
+    "test:event": "npm run build:event && playwright test 3/frontend/e2e"
   },
-  "devDependencies": { "concurrently": "^9.1.2", "typescript": "^5.7.3" }
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "socket.io-client": "^4.8.4"
+  },
+  "type": "module"
 }

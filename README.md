@@ -1,56 +1,37 @@
-# Crisis Rooms · Round 02
+# Crisis Room
 
-Responsive participant and organizer interfaces with a NestJS API and Supabase PostgreSQL foundation. The project is on the repository's `Round2` branch (the remote branch uses a capital R).
+The shared homepage, sign-in, navigation, and leaderboard live at the repository root.
 
-## Current implementation
+| Folder | Contents |
+| --- | --- |
+| [1](1/) | Treasure Hunt, clue setup and speed standings. |
+| [2](2/) | Business Crisis dashboards, NestJS API, and Supabase migrations. |
+| [3](3/) | Pitch Exchange, investment screens and FastAPI. |
 
-- React, TypeScript, Vite participant and organizer portals with responsive layouts.
-- Team context and question history, draft persistence, response capture, progress, organizer leaderboard, team filtering, question composer, interval controls, prompt/scoring settings, domains, round controls.
-- NestJS API with request validation, security headers, Supabase Auth identity verification, role checks and RPC-backed question/round operations.
-- Supabase schema and RLS policies for profiles, teams, domains, contexts, rounds, crises, questions, answers, scoring, XP, prompts, schedules, notifications, and audit logs. Database functions provide team-scoped state, idempotent answer rows and a one-active-question constraint.
-- `.env.example` for project configuration.
+## Run the shared event
 
-## Setup
+Install dependencies and build from the repository root.
 
-Requirements: Node.js 20+, npm 10+, a Supabase project.
+```sh
+npm ci
+python3 -m venv .venv
+.venv/bin/python -m pip install -r 3/requirements.txt
+npm run build
+```
 
-1. Copy `.env.example` to `.env` and fill in Supabase project URL, anon key, service role key, JWT secret and an OpenAI-compatible LLM key/base URL/model.
-2. Install dependencies: `npm install`.
-3. Apply `supabase/migrations/202612160001_initial_schema.sql` with the Supabase CLI (`supabase db push`) or SQL editor.
-4. Provision organizer and team users through Supabase Auth's authorized admin process. Insert matching `profiles`, `teams`, `team_members`, and one `business_contexts` record per team. Do not enable public signup.
-5. Start development: `npm run dev` (frontend `localhost:5173`, backend `localhost:3000`).
+Configure Supabase and the AI provider using the [Round 2 guide](2/README.md). Start NestJS in one terminal.
 
-## Commands
+```sh
+npm run dev -w 2/backend
+```
 
-- `npm run typecheck` — both TypeScript projects.
-- `npm run build` — backend then frontend production build.
-- `npm test` — workspace test commands.
-- `npm run dev` — run API and Vite together.
+Start the event server in another terminal. Use a stable, secret `ROUND3_ADMIN_TOKEN` for a persistent event. The token also derives linked Round 3 team access.
 
-## API routes
+```sh
+export ROUND3_ADMIN_TOKEN="${ROUND3_ADMIN_TOKEN:-$(.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(32))')}"
+.venv/bin/python -m uvicorn 3.round3.api:create_app --factory --port 8000
+```
 
-All routes are prefixed `/api`.
+Open [Crisis Room](http://127.0.0.1:8000/#/) and sign in from Round 1 or Round 2. The event server forwards the shared dashboard to NestJS and serves Round 3 directly. It expects NestJS at `http://127.0.0.1:3000`; set `ROUND2_API_ORIGIN` if hosted elsewhere.
 
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/health` | API health |
-| POST | `/auth/session` | Supabase password sign-in for provisioned account |
-| GET | `/team/state` | Authenticated team's context, round, question history, and final results |
-| POST | `/team/answers` | Submit active answer, requires UUID idempotency key |
-| GET | `/admin/overview` | Organizer metrics and leaderboard data |
-| POST | `/admin/questions` | Create a question for a team/domain/all teams |
-| POST | `/admin/round/{start,pause,resume,end}` | Organizer round state transition |
-
-Authenticated requests use `Authorization: Bearer <Supabase access token>`. Socket.IO client dependency is present, but authenticated gateway integration is still outstanding.
-
-## Configuration
-
-`SUPABASE_SERVICE_ROLE_KEY` is backend-only. `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL`, and `LLM_TIMEOUT_MS` are reserved for the OpenAI-compatible AI adapter. The current UI displays an explicit preview/demo flow and does not claim that its illustrative screens are live event data. Connect UI API calls to the backend after project credentials and event seed data are configured.
-
-## Deployment
-
-Build with `npm run build`. Deploy the backend and frontend as separate app processes or behind one reverse proxy; set `FRONTEND_URL`, backend environment values and TLS at the host. Apply SQL migrations before deploying. Provision accounts from a trusted admin procedure and verify RLS policies against the project's Supabase Auth/JWT settings. Never put service-role or LLM credentials in Vite variables.
-
-## Remaining work before a live event
-
-This branch is a starting implementation, not yet a complete production event platform. The core screen flows are present, but organizer and participant controls currently use local preview state; wiring these to the API remains. AI scoring/question-generation workers, persistent restart-safe scheduler, authenticated Socket.IO gateway/events, organizer team/context/credential CRUD, complete migration-backed evaluation/XP transaction pipeline, audit coverage, and backend integration tests still need implementation. The SQL's base schema and RPCs are provided, but scoring execution and end-of-round finalization need completion and validation in a configured Supabase project. No live credentials were supplied, so no real sign-in, migration execution, LLM calls or deployment can be verified here.
+For the hosted event, set `ROUND3_DATABASE_URL` to the private Supabase PostgreSQL connection string after applying the migrations. Round 3 stores bids and budgets in the private `crisis_round3` schema. Leaving the variable unset uses SQLite for local rehearsals. Round 2 shares finalized XP through NestJS. See the [Round 3 guide](3/README.md) for standalone rehearsal and manual roster import.

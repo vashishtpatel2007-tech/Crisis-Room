@@ -1,0 +1,2 @@
+# Example organizer setting. The budget is floor(final Round 2 XP × 20% × coinsPerXp).
+coinsPerXp = 2

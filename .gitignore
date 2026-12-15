@@ -6,3 +6,11 @@ coverage/
 !.env.example
 *.tsbuildinfo
 .DS_Store
+.venv/
+__pycache__/
+*.sqlite3*
+round3-roster.json
+test-results/
+playwright-report/
+!3/.env.mock
+2/supabase/.temp/
