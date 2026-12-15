@@ -15,6 +15,35 @@ create unique index if not exists prompt_global_unique on public.ai_prompt_confi
 create unique index if not exists prompt_domain_unique on public.ai_prompt_configs(domain_id) where scope='DOMAIN';
 create unique index if not exists prompt_team_unique on public.ai_prompt_configs(team_id) where scope='TEAM';
 
+drop policy if exists xp_admin_or_final_self on public.team_xp;
+create policy xp_admin_or_final_self on public.team_xp for select using(
+ (team_id=(select team_id from profiles where id=auth.uid()) and exists(select 1 from rounds where status='ENDED' and finalization_complete))
+ or exists(select 1 from profiles where id=auth.uid() and role='ORGANIZER')
+);
+
+create or replace function public.organizer_round_action(p_action text,p_actor_id uuid) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare r rounds;
+begin
+ if auth.uid() is null or not exists(select 1 from profiles where id=auth.uid() and role='ORGANIZER') then raise exception 'forbidden'; end if;
+ select * into r from rounds order by created_at desc limit 1 for update;
+ if not found then raise exception 'round not found'; end if;
+ if p_action='start' and r.status='DRAFT' then
+  update rounds set status='LIVE',starts_at=now(),finalization_complete=false where id=r.id returning * into r;
+ elsif p_action='pause' and r.status='LIVE' then
+  update rounds set status='PAUSED' where id=r.id returning * into r;
+ elsif p_action='resume' and r.status='PAUSED' then
+  update rounds set status='LIVE' where id=r.id returning * into r;
+ elsif p_action='end' and r.status in ('LIVE','PAUSED') then
+  update rounds set status='ENDED',ends_at=now() where id=r.id returning * into r;
+  update questions set status='EXPIRED' where round_id=r.id and status in ('ACTIVE','QUEUED','SCHEDULED');
+  update scheduled_questions sq set cancelled_at=now() from questions q where sq.question_id=q.id and q.round_id=r.id and sq.released_at is null and sq.cancelled_at is null;
+ else
+  raise exception 'invalid round transition';
+ end if;
+ insert into audit_logs(actor_id,action,entity_type,entity_id) values(p_actor_id,'round.'||p_action,'round',r.id);
+ return jsonb_build_object('roundId',r.id,'status',r.status,'startsAt',r.starts_at,'endsAt',r.ends_at);
+end $$;
+
 drop function if exists public.organizer_create_question(text,text,text,uuid);
 create or replace function public.organizer_create_question(p_title text,p_body text,p_scope text,p_actor_id uuid,p_scheduled_for timestamptz default null) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare target record; rid uuid; qid uuid; n int:=0; new_status public.question_status; created_rows jsonb:='[]'::jsonb;

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpException, HttpStatus, Param, Patch, Post, Put, Req } from '@nestjs/common';
-import { IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { CoreService, SessionRequest } from './core.service';
 
@@ -11,7 +11,7 @@ class DomainDto { @IsString() @MinLength(2) @MaxLength(80) name!: string; }
 class TeamDto { @IsString() @MinLength(2) @MaxLength(80) name!: string; @IsUUID() domainId!: string; @IsEmail() email!: string; @IsString() @MinLength(10) password!: string; @IsOptional() @IsObject() context?:Record<string,unknown>; }
 class TeamUpdateDto { @IsString() @MinLength(2) name!: string; @IsUUID() domainId!: string; @IsBoolean() archived!: boolean; }
 class PasswordDto { @IsString() @MinLength(10) password!: string; @IsUUID() userId!: string; }
-class WeightsDto { @IsInt() @Min(0) @Max(100) creativity!: number; @IsInt() @Min(0) @Max(100) accuracy!: number; @IsInt() @Min(0) @Max(100) conciseness!: number; }
+class WeightsDto { @IsNumber({maxDecimalPlaces:4}) @Min(0) @Max(100) creativity!: number; @IsNumber({maxDecimalPlaces:4}) @Min(0) @Max(100) accuracy!: number; @IsNumber({maxDecimalPlaces:4}) @Min(0) @Max(100) conciseness!: number; }
 class PromptDto { @IsIn(['GLOBAL','DOMAIN','TEAM']) scope!: 'GLOBAL'|'DOMAIN'|'TEAM'; @IsOptional() @IsUUID() domainId?:string; @IsOptional() @IsUUID() teamId?:string; @IsOptional() @IsString() @MaxLength(12000) generationPrompt?:string; @IsOptional() @IsString() @MaxLength(12000) scoringPrompt?:string; @IsOptional() @IsString() @MaxLength(6000) difficultyInstructions?:string; }
 class SchedulerDto { @IsInt() @Min(2) @Max(20) interval!:number; @IsBoolean() paused!:boolean; }
 class ContextDto { @IsObject() context!:Record<string,unknown>; }
