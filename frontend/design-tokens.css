@@ -1,0 +1,63 @@
+/* Crisis Room — Unified Restrained Charcoal Design Tokens */
+
+:root {
+  /* Core Charcoal Surfaces */
+  --cr-bg: #0e0e0d;
+  --cr-surface: #151514;
+  --cr-surface-2: #1c1c1a;
+  --cr-surface-inset: #10100f;
+
+  /* Ink & Restrained Hairline Borders */
+  --cr-ink: #f2f2ee;
+  --cr-muted: #9a9a92;
+  --cr-subtle: #666660;
+  --cr-border: #262624;
+  --cr-border-strong: #3a3a36;
+
+  /* Restrained Semantic & Accent Tones */
+  --cr-yellow: #facc15;
+  --cr-yellow-hover: #fde047;
+  --cr-yellow-ink: #111110;
+  --cr-blue: #2563eb;
+  --cr-blue-hover: #3b82f6;
+  --cr-blue-ink: #ffffff;
+  --cr-red: #ef4444;
+  --cr-red-bg: #221010;
+  --cr-green: #22c55e;
+  --cr-green-bg: #0f2016;
+  --cr-track: #252523;
+
+  /* Typography */
+  --cr-font-display: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --cr-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --cr-font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+
+  --cr-text-hero: clamp(2.25rem, 4.8vw, 3.75rem);
+  --cr-text-h1: clamp(1.55rem, 2.8vw, 2.25rem);
+  --cr-text-h2: clamp(1.05rem, 1.5vw, 1.3rem);
+  --cr-text-body: 0.98rem;
+  --cr-text-sm: 0.875rem;
+  --cr-text-xs: 0.75rem;
+
+  /* Spacing & Layout */
+  --cr-space-1: 4px;
+  --cr-space-2: 8px;
+  --cr-space-3: 12px;
+  --cr-space-4: 16px;
+  --cr-space-5: 24px;
+  --cr-space-6: 32px;
+  --cr-space-7: 48px;
+  --cr-gutter: clamp(16px, 3vw, 40px);
+  --cr-max-width: 1140px;
+  --cr-radius: 2px;
+}
+
+.cr-p-shell,
+.cr-admin,
+.cr-board {
+  --ink: var(--cr-ink);
+  --muted: var(--cr-muted);
+  --line: var(--cr-border);
+  --accent: var(--cr-yellow);
+  --accent-soft: var(--cr-track);
+}

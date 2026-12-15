@@ -1,0 +1,84 @@
+{
+  "teams": [
+    { "id": "T01", "name": "Example Team 01", "code": "REPLACE-CODE-01" },
+    { "id": "T02", "name": "Example Team 02", "code": "REPLACE-CODE-02" },
+    { "id": "T03", "name": "Example Team 03", "code": "REPLACE-CODE-03" }
+  ],
+  "clues": [
+    {
+      "index": 0,
+      "id": "clue-1",
+      "title": "Sample Clue 01 — Briefing Note",
+      "prompt": "Read the briefing note and enter the placeholder keyword.",
+      "acceptedAnswers": ["sample-answer-1"],
+      "resources": [
+        {
+          "id": "brief-1",
+          "filename": "clue-1-brief.txt",
+          "mimeType": "text/plain; charset=utf-8",
+          "filePath": "resources.example/clue-1-brief.txt"
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "id": "clue-2",
+      "title": "Sample Clue 02 — Telemetry Extract",
+      "prompt": "Inspect the JSON telemetry extract and submit the flagged code.",
+      "acceptedAnswers": ["sample-answer-2"],
+      "resources": [
+        {
+          "id": "telemetry-2",
+          "filename": "clue-2-telemetry.json",
+          "mimeType": "application/json; charset=utf-8",
+          "filePath": "resources.example/clue-2-telemetry.json"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "id": "clue-3",
+      "title": "Sample Clue 03 — Schematic Diagram",
+      "prompt": "Inspect the SVG schematic and enter the target sector label.",
+      "acceptedAnswers": ["sample-answer-3"],
+      "resources": [
+        {
+          "id": "schematic-3",
+          "filename": "clue-3-schematic.svg",
+          "mimeType": "image/svg+xml; charset=utf-8",
+          "filePath": "resources.example/clue-3-schematic.svg"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "id": "clue-4",
+      "title": "Sample Clue 04 — Manifest Ledger",
+      "prompt": "Review the CSV ledger and submit the flagged item.",
+      "acceptedAnswers": ["sample-answer-4"],
+      "resources": [
+        {
+          "id": "manifest-4",
+          "filename": "clue-4-manifest.csv",
+          "mimeType": "text/csv; charset=utf-8",
+          "filePath": "resources.example/clue-4-manifest.csv"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "id": "clue-5",
+      "title": "Sample Clue 05 — Final Protocol",
+      "prompt": "Read the final protocol file and submit the placeholder phrase.",
+      "acceptedAnswers": ["sample-answer-5"],
+      "resources": [
+        {
+          "id": "override-5",
+          "filename": "clue-5-override.txt",
+          "mimeType": "text/plain; charset=utf-8",
+          "filePath": "resources.example/clue-5-override.txt"
+        }
+      ]
+    }
+  ]
+}

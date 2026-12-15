@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.test-build/
+data/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+config/*.json
+!config/round1.example.json
+config/resources/
+config/archives/
+config/private/
+config/**/*.zip

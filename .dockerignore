@@ -1,0 +1,14 @@
+node_modules
+dist
+.test-build
+data
+.git
+.env
+.env.*
+*.sqlite*
+*.db
+tests
+config/resources
+config/private
+config/*.json
+!config/round1.example.json

@@ -1,0 +1,47 @@
+.cr-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.cr-progress-count {
+  font-family: var(--cr-font-mono);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--cr-muted, #9a9a92);
+  min-width: 32px;
+}
+
+.cr-progress-count b {
+  color: var(--cr-ink, #f2f2ee);
+  font-weight: 700;
+}
+
+.cr-bar {
+  display: inline-block;
+  width: clamp(68px, 7vw, 116px);
+  height: 3px;
+  background: var(--cr-track, #252523);
+  overflow: hidden;
+}
+
+.cr-bar i {
+  display: block;
+  height: 100%;
+  background: var(--cr-yellow, #facc15);
+  transition: width 180ms ease;
+}
+
+.cr-progress[data-tone='finished'] .cr-bar i {
+  background: var(--cr-green, #22c55e);
+}
+
+.cr-progress[data-tone='waiting'] .cr-progress-count b {
+  color: var(--cr-muted, #9a9a92);
+  font-weight: 600;
+}
+
+.cr-progress[data-tone='waiting'] .cr-bar i {
+  background: var(--cr-subtle, #666660);
+}
