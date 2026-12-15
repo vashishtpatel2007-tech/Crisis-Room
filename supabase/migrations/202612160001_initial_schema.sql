@@ -31,6 +31,11 @@ create or replace function public.submit_team_answer(p_team_id uuid,p_question_i
 declare q public.questions; a public.answers;
 begin
  if auth.uid() is null or not exists(select 1 from profiles where id=auth.uid() and role='TEAM' and team_id=p_team_id) then raise exception 'forbidden'; end if;
+ select * into a from answers where idempotency_key=p_idempotency_key and team_id=p_team_id;
+ if found then
+  if a.question_id<>p_question_id then raise exception 'idempotency key was already used for a different question'; end if;
+  return jsonb_build_object('answerId',a.id,'submittedAt',a.submitted_at,'status',a.evaluation_status,'duplicate',true);
+ end if;
  select * into q from questions where id=p_question_id and team_id=p_team_id for update;
  if not found or q.status<>'ACTIVE' then raise exception 'question is not active'; end if;
  if not exists(select 1 from rounds where id=q.round_id and status='LIVE') then raise exception 'round is not accepting answers'; end if;
@@ -67,7 +72,7 @@ end $$;
 create or replace function public.team_current_state(p_team_id uuid) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 begin
  if auth.uid() is null or not exists(select 1 from profiles where id=auth.uid() and role='TEAM' and team_id=p_team_id) then raise exception 'forbidden'; end if;
- return jsonb_build_object('team',(select to_jsonb(t) from teams t where t.id=p_team_id),'context',(select to_jsonb(c) from business_contexts c where c.team_id=p_team_id),'round',(select to_jsonb(r) from rounds r where r.status in ('LIVE','PAUSED','ENDED') order by created_at desc limit 1),'questions',(select coalesce(jsonb_agg(jsonb_build_object('question',to_jsonb(q),'answer',to_jsonb(a)) order by q.created_at),'[]') from questions q left join answers a on a.question_id=q.id where q.team_id=p_team_id),'results',case when exists(select 1 from rounds where status='ENDED') then jsonb_build_object('totalXP',(select total_xp from team_xp where team_id=p_team_id)) else null end);
+ return jsonb_build_object('team',(select to_jsonb(t)||jsonb_build_object('domain',d.name) from teams t left join domains d on d.id=t.domain_id where t.id=p_team_id),'context',(select to_jsonb(c) from business_contexts c where c.team_id=p_team_id),'round',(select to_jsonb(r) from rounds r where r.status in ('LIVE','PAUSED','ENDED') order by created_at desc limit 1),'questions',(select coalesce(jsonb_agg(jsonb_build_object('question',to_jsonb(q),'answer',to_jsonb(a),'score',case when exists(select 1 from rounds rr where rr.id=q.round_id and rr.status='ENDED' and rr.finalization_complete) then (select to_jsonb(s) from answer_scores s where s.answer_id=a.id) else null end) order by q.created_at),'[]') from questions q left join answers a on a.question_id=q.id where q.team_id=p_team_id),'results',case when exists(select 1 from rounds where status='ENDED' and finalization_complete) then jsonb_build_object('totalXP',(select total_xp from team_xp where team_id=p_team_id),'rank',(select rank from (select team_id,rank() over(order by total_xp desc) as rank from team_xp) standings where team_id=p_team_id)) else null end);
 end $$;
 create or replace function public.admin_round_overview() returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 begin
