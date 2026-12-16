@@ -206,6 +206,20 @@ end$$;
 select round2_finish_answer(id,:'claim','{"creativity":8,"accuracy":8,"conciseness":9,"weights":{"creativity":0.3333,"accuracy":0.3333,"conciseness":0.3334},"xp":8.33,"reasoning":{},"mistakes":[]}','{"title":"Supplier risk","question":"How will you keep suppliers on side?"}') from answers;
 do $$begin if cardinality(round2_release(null,false))<>0 then raise exception 'Released early'; end if; end$$;
 reset role;
+-- Lowering the question limit during play must also govern questions already in the queue.
+begin;
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
+select round2_save_settings(2,1,true,'{"creativity":0.5,"accuracy":0.3,"conciseness":0.2}','','');
+reset role;
+set role service_role;
+do $$begin
+ if cardinality(round2_release('20000000-0000-4000-8000-000000000001',true))<>0 then
+   raise exception 'Forced release exceeded the updated question limit';
+ end if;
+end$$;
+rollback;
+
 set role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000002',false);
 do $$begin if (select count(*) from questions)<>1 then raise exception 'Unreleased content visible'; end if; end$$;

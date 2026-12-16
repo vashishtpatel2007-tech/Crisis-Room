@@ -74,7 +74,7 @@ External clue links follow their provider's sharing rules. For existing private 
 - Selected teams sign in again and see **Business Crisis** with raised **Business Context** and **Business Growth** cards styled to match Pitch Exchange.
 - A red crisis alert with an exclamation mark appears when a question becomes available. **Open crisis** scrolls to the question and focuses its inline response area. Dismissal leaves the question accessible. Submitted responses remain available in the team's history.
 - The worker evaluates the response and prepares a personalized follow-up from the answer, business context, previous questions, and updated XP. The rubric grades each dimension on a 0–10 scale and combines them according to the configured weights.
-- The configured delay is two to twenty minutes from the previous submission. A follow-up appears after scoring and when the delay expires or the organizer releases it early. Each team receives its own questions and responses.
+- The configured delay is two to twenty minutes from the previous submission. A follow-up appears after scoring and when the delay expires or the organizer releases it early. Already queued questions still respect the current question limit. Each team receives its own questions and responses.
 
 The integrated local launcher uses sample evaluation and generated follow-up behavior for rehearsal. A hosted event uses the NestJS worker with the configured OpenAI-compatible provider. Publication for the projector and XP visibility on participant screens are controlled separately.
 
@@ -103,7 +103,7 @@ The separate Round 3 rehearsal supports a manually imported roster and standalon
 | [styles.css](styles.css), [design-tokens.css](design-tokens.css), [ui.tsx](ui.tsx) | Shared styling and UI components. |
 | [1/](1/) | Participant and organizer hunt views, question configuration, and original sample material. |
 | [2/frontend/](2/frontend/), [2/backend/](2/backend/) | Business Crisis interface and shared NestJS API, including the authenticated event flow, scoring worker, and realtime gateway. |
-| [2/supabase/migrations/](2/supabase/migrations/) | Ordered database, auth, Storage policy, event transition, and domain board migrations. The latest file in this checkout is [202612160023_round2_question_queue.sql](2/supabase/migrations/202612160023_round2_question_queue.sql). |
+| [2/supabase/migrations/](2/supabase/migrations/) | Ordered database, auth, Storage policy, event transition, and domain board migrations. The latest file in this checkout is [202612160024_round2_release_question_limit.sql](2/supabase/migrations/202612160024_round2_release_question_limit.sql). |
 | [3/frontend/](3/frontend/), [3/round3/](3/round3/) | Pitch controls, investment UI, and FastAPI backend for wallets, bids, and results. |
 | [open_preview.py](open_preview.py), [event.vite.config.ts](event.vite.config.ts), [event-check.mjs](event-check.mjs) | Local rehearsal launcher, integrated frontend build, and hosted setup check. |
 
