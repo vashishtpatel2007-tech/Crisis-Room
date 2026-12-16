@@ -1,0 +1,7 @@
+TERMINAL SPARK // CAM-05 CONTEXT LOG
+Multiple placeholder tags, revoked cards, and draft slips appear in this desk frame.
+Apply both verification rules to isolate the live vault identifier:
+1. Only the mirror-reversed reflection on the right glass divider names the live sector.
+   Disregard monitor screensavers and yellow desk pad notes.
+2. Only the active dispatch tray card stamped CAM-05 carries the valid two-digit cache ID.
+   Disregard red REVOKED passes and OLD DRAFT slips.

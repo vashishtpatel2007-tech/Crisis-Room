@@ -1,0 +1,20 @@
+RECOVERED OUTBOUND ROUTE RECORDS // THREE CANDIDATE TRACKS
+
+ROUTE RECORD I (LOG 08-A)
+1. Start at B2 facing EAST.
+2. Drive 3 blocks forward.
+3. Turn RIGHT and drive 1 block onto the Drop Locker square.
+
+ROUTE RECORD II (LOG 08-B)
+1. Start at B2 facing EAST.
+2. Drive 1 block forward. Turn RIGHT and drive 2 blocks.
+3. Turn LEFT and drive 2 blocks.
+4. Turn RIGHT and drive 2 blocks.
+5. Turn RIGHT and drive 1 block.
+6. Turn RIGHT and drive 1 block onto the Drop Locker square.
+
+ROUTE RECORD III (LOG 08-C)
+1. Start at B2 facing EAST.
+2. Drive 1 block forward. Turn RIGHT and drive 2 blocks.
+3. Turn LEFT and drive 3 blocks.
+4. Turn RIGHT and drive 2 blocks onto the Drop Locker square.

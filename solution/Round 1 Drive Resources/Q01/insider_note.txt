@@ -1,0 +1,6 @@
+OPERATION BLACKOUT // STAGE 01 FILTER RULES
+Rule 1: Include only packets logged between 01:00 and 01:59 (inclusive).
+Rule 2: Include only packets marked [VERIFIED]. Reject [SPOOFED] and [CORRUPT] traffic.
+
+Sort the trustworthy packets from earliest to latest and read the final word of each line.
+Record every solved stage answer in your team notes; the final stage requires them.

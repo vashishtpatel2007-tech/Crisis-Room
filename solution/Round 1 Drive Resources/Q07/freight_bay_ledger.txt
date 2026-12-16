@@ -1,0 +1,16 @@
+FREIGHT BAY SHIFT LEDGER // 23:45 BREACH WINDOW
+Four couriers (Kiran, Maya, Nikhil, Sana) departed Freight Bay.
+UNIQUENESS RULE: All attribute assignments are strictly unique (one-to-one).
+Each courier used a different bay (Bay 1, Bay 2, Bay 3, Bay 4), wore a different
+badge color (Amber, Blue, Crimson, Silver), and carried a different sealed case
+(Audio Core, Empty Decoy, Launch Dossier, Prototype Shell).
+
+VERIFIED WITNESS NOTES:
+1. The courier carrying the Launch Dossier departed from an even-numbered bay
+   and did not wear the Amber badge.
+2. Maya departed from Bay 1 carrying the Empty Decoy.
+3. Nikhil wore the Silver badge and departed from the bay numbered immediately
+   higher than the courier carrying the Audio Core.
+4. The courier with the Blue badge departed from Bay 2, and Kiran did not carry
+   the Prototype Shell or the Empty Decoy.
+5. Sana wore the Amber badge.

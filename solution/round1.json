@@ -1,0 +1,206 @@
+{
+  "teams": [
+    {
+      "id": "T01",
+      "name": "Phoenix",
+      "code": "BLK-PHX-901"
+    },
+    {
+      "id": "T02",
+      "name": "Nexus",
+      "code": "BLK-NXS-902"
+    },
+    {
+      "id": "T03",
+      "name": "Apex",
+      "code": "BLK-APX-903"
+    },
+    {
+      "id": "T04",
+      "name": "Atlas",
+      "code": "BLK-ATL-904"
+    },
+    {
+      "id": "T05",
+      "name": "Meridian",
+      "code": "BLK-MRD-905"
+    },
+    {
+      "id": "T06",
+      "name": "Vanguard",
+      "code": "BLK-VGD-906"
+    },
+    {
+      "id": "T07",
+      "name": "Orion",
+      "code": "BLK-ORN-907"
+    },
+    {
+      "id": "T08",
+      "name": "Catalyst",
+      "code": "BLK-CTL-908"
+    },
+    {
+      "id": "T09",
+      "name": "Harbor",
+      "code": "BLK-HBR-909"
+    },
+    {
+      "id": "T10",
+      "name": "Summit",
+      "code": "BLK-SMT-910"
+    },
+    {
+      "id": "T11",
+      "name": "Vector",
+      "code": "BLK-VCT-911"
+    },
+    {
+      "id": "T12",
+      "name": "Quarry",
+      "code": "BLK-QRY-912"
+    },
+    {
+      "id": "T13",
+      "name": "Beacon",
+      "code": "BLK-BCN-913"
+    },
+    {
+      "id": "T14",
+      "name": "Crest",
+      "code": "BLK-CST-914"
+    },
+    {
+      "id": "T15",
+      "name": "Pioneer",
+      "code": "BLK-PNR-915"
+    }
+  ],
+  "clues": [
+    {
+      "index": 0,
+      "id": "clue-1",
+      "title": "The Blackout Wire",
+      "prompt": "Between 23:00 and midnight last night, Central Dispatch was breached and the routing terminal wiped. After midnight, an insider queued recovery packets inside the dispatch wire. Filter the wire using both rules in the insider note, sort trustworthy lines chronologically, and submit the recovered 4-word directive. Keep a record of every stage answer in your notes for the final dossier. Expected format: four uppercase words separated by spaces (example: OPEN GATE BAY TWO).",
+      "acceptedAnswers": [
+        "CHECK PRESS PROOF FOUR",
+        "CHECK-PRESS-PROOF-FOUR",
+        "CHECK PRESS PROOF 4",
+        "CHECK-PRESS-PROOF-4",
+        "CHECKPRESSPROOFFOUR"
+      ],
+      "archiveFilePath": "resources/archives/clue-01.zip",
+      "resources": []
+    },
+    {
+      "index": 1,
+      "id": "clue-2",
+      "title": "Press Proof Four",
+      "prompt": "The insider planted subtle graphic alterations inside the intercepted version of Launch Proof 4. Compare the approved proof against the intercepted copy from module 01 down to module 12 to extract the 5-letter relay tag, then read the shifted calibration gauge digit at the bottom. Expected format: FIVELETTERWORD-DIGIT (example: PULSE-4).",
+      "acceptedAnswers": [
+        "RELAY-7",
+        "RELAY 7",
+        "RELAY7",
+        "RELAY-SEVEN",
+        "RELAY SEVEN"
+      ],
+      "archiveFilePath": "resources/archives/clue-02.zip",
+      "resources": []
+    },
+    {
+      "index": 2,
+      "id": "clue-3",
+      "title": "The Relay-7 Transmission",
+      "prompt": "Relay 7 broadcast an encrypted routing order right before going dark. Use the enclosed cipher protocol card to construct the active substitution row and decode the message to recover the next channel callsign. Expected format: WORD-DIGIT (example: DELTA-4).",
+      "acceptedAnswers": [
+        "ECHO-7",
+        "ECHO 7",
+        "ECHO7",
+        "ECHO-SEVEN",
+        "ECHO SEVEN",
+        "ECHOSEVEN"
+      ],
+      "archiveFilePath": "resources/archives/clue-03.zip",
+      "resources": []
+    },
+    {
+      "index": 3,
+      "id": "clue-4",
+      "title": "Channel Echo-7 Beacon",
+      "prompt": "Channel Echo-7 is broadcasting a repeating automated tone beacon. Listen to the audio recording or inspect the accessible pulse trace sheet, then use the enclosed tone key chart to decode the 5-letter station passkey. Expected format: single 5-letter uppercase word (example: TRACE).",
+      "acceptedAnswers": [
+        "SPARK"
+      ],
+      "archiveFilePath": "resources/archives/clue-04.zip",
+      "resources": []
+    },
+    {
+      "index": 4,
+      "id": "clue-5",
+      "title": "Terminal Spark Snapshot",
+      "prompt": "Several candidate tags, desk notes, and expired cards appear inside Terminal Spark. Use the camera context log to verify which clues in the frame are active, then read the valid sector word and two-digit cache ID. Expected format: WORD-NN (example: NOVA-19).",
+      "acceptedAnswers": [
+        "ATLAS-72",
+        "ATLAS 72",
+        "ATLAS72"
+      ],
+      "archiveFilePath": "resources/archives/clue-05.zip",
+      "resources": []
+    },
+    {
+      "index": 5,
+      "id": "clue-6",
+      "title": "The Atlas-72 Event Slips",
+      "prompt": "The clock stamps on six Atlas-72 incident slips from the 23:00 breach hour were wiped during the attack. Use the relative timing constraints to reconstruct the unique chronological sequence of Events A through F from earliest to latest. Remember to keep your solved stage codes in team notes. Expected format: six uppercase event letters separated by hyphens (example: A-B-C-D-E-F).",
+      "acceptedAnswers": [
+        "D-B-F-A-E-C",
+        "DBFAEC",
+        "D B F A E C"
+      ],
+      "archiveFilePath": "resources/archives/clue-06.zip",
+      "resources": []
+    },
+    {
+      "index": 6,
+      "id": "clue-7",
+      "title": "The Freight Bay Ledger",
+      "prompt": "Four couriers left Freight Bay during the 23:45 breach window, but only one carried the intercepted Launch Dossier. Every attribute (bay number, badge color, and sealed case) is assigned strictly one-to-one with no duplicates. Deduce which courier carried the Launch Dossier and their departure bay. Expected format: NAME-BAY# (example: ARJUN-BAY3).",
+      "acceptedAnswers": [
+        "KIRAN-BAY2",
+        "KIRAN BAY 2",
+        "KIRAN BAY2",
+        "KIRAN-BAY-2",
+        "KIRAN-2",
+        "KIRAN 2"
+      ],
+      "archiveFilePath": "resources/archives/clue-07.zip",
+      "resources": []
+    },
+    {
+      "index": 7,
+      "id": "clue-8",
+      "title": "The Harbor Sector Route",
+      "prompt": "Three candidate route records were pulled alongside one verified checkpoint sensor report for vehicle KIRAN-BAY2. Identify which single route satisfies every checkpoint without crossing blocked streets, then navigate its turns on the map to read the Vault Code printed inside the final drop locker square. Expected format: WORD-NN (example: ORBIT-42).",
+      "acceptedAnswers": [
+        "VORTEX-84",
+        "VORTEX 84",
+        "VORTEX84"
+      ],
+      "archiveFilePath": "resources/archives/clue-08.zip",
+      "resources": []
+    },
+    {
+      "index": 8,
+      "id": "clue-9",
+      "title": "The Master Override",
+      "prompt": "The stolen Launch Dossier is locked inside an encrypted PDF inside the recovered archive. Open the PDF using the exact Vault Code uncovered in the previous stage (uppercase, including the hyphen) as the password, then complete the Master Override Worksheet using your saved stage answers to recover the final launch key. Expected format: WORD-NNN (example: VECTOR-104).",
+      "acceptedAnswers": [
+        "BEACON-165",
+        "BEACON 165",
+        "BEACON165"
+      ],
+      "archiveFilePath": "resources/archives/clue-09.zip",
+      "resources": []
+    }
+  ]
+}

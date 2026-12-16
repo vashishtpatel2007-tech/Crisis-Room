@@ -1,0 +1,8 @@
+HARBOR GATEHOUSE // CHECKPOINT REPORT FOR KIRAN-BAY2
+Verify the three recovered route logs against gatehouse sensor records:
+1. Vehicle KIRAN-BAY2 began at Freight Bay 2 (square B2) facing EAST and never
+   entered a BLOCKED [X] street square.
+2. Vehicle KIRAN-BAY2 passed through sensor checkpoint CP-DELTA (square D3).
+3. Vehicle KIRAN-BAY2 later passed through sensor checkpoint CP-SOUTH (square F5)
+   before coming to a stop on its Drop Locker square.
+Identify the single valid route record first, then trace its turns onto the final square.
