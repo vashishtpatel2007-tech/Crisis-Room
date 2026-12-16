@@ -22,9 +22,10 @@ class ScheduleNextDto { @IsInt() @Min(2) @Max(20) interval!:number; }
 export class CoreController {
   constructor(private readonly core: CoreService) {}
   @Get('health') health() { return { status: 'ok', service: 'crisis-rooms-api' }; }
-  @Throttle({default:{limit:6,ttl:60_000}})
+  @Throttle({default:{limit:60,ttl:60_000}})
   @Post('auth/session') login(@Body() body: LoginDto) { return this.core.login(body.loginId, body.password); }
-  @Post('auth/refresh') refresh(@Body() body: RefreshDto) { return this.core.refresh(body.refreshToken); }
+  @Throttle({default:{limit:60,ttl:60_000}})
+@Post('auth/refresh') refresh(@Body() body: RefreshDto) { return this.core.refresh(body.refreshToken); }
   @Get('team/state') teamState(@Req() req: SessionRequest) { return this.core.teamState(this.core.bearer(req)); }
   @Post('team/answers') submit(@Req() req: SessionRequest, @Body() dto: SubmitAnswerDto) { return this.core.submitAnswer(this.core.bearer(req), dto); }
   @Get('admin/overview') overview(@Req() req: SessionRequest) { return this.core.adminOverview(this.core.bearer(req)); }

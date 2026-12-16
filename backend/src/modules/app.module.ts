@@ -11,5 +11,5 @@ import { QuestionGenService } from './question-gen.service';
 import { LiveGateway } from './live.gateway';
 import { SchedulerService } from './scheduler.service';
 
-@Module({ imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),ThrottlerModule.forRoot([{ttl:60_000,limit:120}])], controllers: [CoreController], providers: [CoreService, LlmClient, ScoringService, QuestionGenService, LiveGateway, SchedulerService,{provide:APP_GUARD,useClass:ThrottlerGuard}] })
+@Module({ imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment, envFilePath: ['.env', '../.env'] }),ThrottlerModule.forRoot([{ttl:60_000,limit:1000}])], controllers: [CoreController], providers: [CoreService, LlmClient, ScoringService, QuestionGenService, LiveGateway, SchedulerService,{provide:APP_GUARD,useClass:ThrottlerGuard}] })
 export class AppModule {}
