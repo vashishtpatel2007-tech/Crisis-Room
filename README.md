@@ -10,36 +10,96 @@ Responsive business crisis simulation with participant and organizer portals, a 
 - `QuestionGenService` and `ScoringService` within the same backend app. LLM provider settings come from environment variables; editable global/domain/team prompts are stored in the database.
 - Three scores out of 10 (creativity, accuracy, conciseness), configurable normalized weights, persistent team XP, and `round3_budget_export` after round finalization.
 - Supabase RLS, audit log, persistent evaluation/generation queues, one-active-question enforcement, due-question scheduler, retry flows, and migrations.
+- Authentication is required everywhere; there is no demo or preview mode.
+- Throttling is sized for event venues where many teams share one IP (global 1000 req/min, login 60 req/min).
+- Setup script, end-to-end smoke test, event reset script, and unit tests (scoring, environment validation, LLM client).
 
 ## Setup
 
-Requirements: Node.js 20+, npm 10+, and a Supabase project.
+Requirements: Node.js 20+, npm 10+, a Supabase project, and an OpenAI-compatible LLM API key.
 
-1. Copy `.env.example` to `.env`. Set Supabase URL, anon key, service role key, JWT secret, and an OpenAI-compatible LLM API key, endpoint, and model. Configure the frontend API URL if it differs from `http://localhost:3000/api`.
-2. Install dependencies with `npm install`.
-3. Apply both migrations in order: `supabase/migrations/202612160001_initial_schema.sql`, then `supabase/migrations/202612160002_live_workflows.sql`. Apply `supabase/seed.sql` for the default DRAFT round and scoring weights.
-4. Create the first organizer account in Supabase Auth and add its matching `profiles` row with role `ORGANIZER`. Organizers can create team accounts from the console. Keep public signup disabled.
+1. Copy `.env.example` to `.env` in the repository root and fill in:
+
+   | Variable | Purpose |
+   |---|---|
+   | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase project (Settings → API) |
+   | `SUPABASE_DB_URL` | Postgres connection string used by the setup script (use the Session pooler string) |
+   | `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL` | Any OpenAI-compatible provider, e.g. Groq: `https://api.groq.com/openai/v1` |
+   | `LLM_TIMEOUT_MS` | Optional, default 30000 |
+   | `ORG_EMAIL`, `ORG_PASSWORD` | First organizer account (password at least 10 characters) |
+   | `FRONTEND_URL`, `VITE_API_URL` | Only if they differ from `http://localhost:5173` and `http://localhost:3000/api` |
+
+2. Install dependencies: `npm install`
+3. Provision the database and first organizer: `npm run setup -w backend`
+   - Applies `supabase/migrations/202612160001_initial_schema.sql`, then `202612160002_live_workflows.sql`, then `supabase/seed.sql` (default DRAFT round and scoring weights).
+   - Creates the organizer in Supabase Auth with a matching `profiles` row (role `ORGANIZER`).
+   - Safe to re-run.
+   - Alternatively, paste the SQL files into the Supabase SQL editor in the same order and create the organizer manually.
+4. Disable public signup in Supabase Auth settings. Organizers create team accounts from the console.
 5. Run `npm run dev`. The API runs at `localhost:3000`; Vite runs at `localhost:5173`.
 
-Never put the service role key or LLM credentials in frontend environment variables.
+Never put the service role key or LLM credentials in frontend environment variables. Never commit `.env`.
+
+### Windows note
+
+If Windows Application Control blocks the native Rollup binary, the root `package.json` already depends on `@rollup/wasm-node` aliased as `rollup`, so Vite runs without native binaries.
 
 ## Commands
 
-- `npm run typecheck` — TypeScript checks for both workspaces.
-- `npm test` — workspace test commands.
-- `npm run build` — production builds for API and web app.
-- `npm run dev` — run the API and web app together.
+- `npm run dev`: run the API and web app together.
+- `npm run typecheck`: TypeScript checks for both workspaces.
+- `npm test`: workspace tests.
+- `npm run build`: production builds for API and web app.
+- `npm run setup -w backend`: apply migrations/seed and create the first organizer.
+- `npm run smoke -w backend`: end-to-end rehearsal against a running API (see below).
+
+## End-to-end rehearsal
+
+With the backend running and `.env` configured:
+
+```
+npm run smoke -w backend
+```
+
+Set `API_URL` to test a deployed API (default `http://localhost:3000/api`). The script runs the full event flow and prints PASS/FAIL per step: organizer login, domain and team creation, round start, question delivery, team sign-in, answer submission, LLM scoring, round end, finalization, and `round3_budget_export`.
+
+The smoke test uses the single round, so reset the data before the real event: paste `supabase/dev_reset.sql` into the Supabase SQL editor. It deletes all event data (teams, questions, answers, scores, XP, rounds), keeps organizer profiles and domains, and recreates one DRAFT "Round 02".
 
 ## API and live updates
 
-API routes use the `/api` prefix. Participant endpoints include `POST /auth/session`, `POST /auth/refresh`, `GET /team/state`, and `POST /team/answers`. Organizer endpoints include `/admin/overview`, `/admin/teams`, `/admin/domains`, `/admin/questions`, `/admin/settings`, `/admin/scoring`, `/admin/prompts`, `/admin/scheduler`, and `/admin/round/{start,pause,resume,end}`. Organizer endpoints require an `ORGANIZER` profile; participant routes derive team identity from the authenticated profile. Answers require a UUID idempotency key.
+API routes use the `/api` prefix. Participant endpoints include `POST /auth/session`, `POST /auth/refresh`, `GET /team/state`, and `POST /team/answers`. Organizer endpoints include `/admin/overview`, `/admin/teams`, `/admin/domains`, `/admin/questions`, `/admin/settings`, `/admin/scoring`, `/admin/prompts`, `/admin/scheduler`, and `/admin/round/{start,pause,resume,end}`. Organizer endpoints require an `ORGANIZER` profile; participant routes derive team identity from the authenticated profile. Answers require a UUID idempotency key. `GET /api/health` is available for uptime checks.
 
 Socket.IO authenticates with the Supabase access token. Rooms are assigned from server-verified identity; clients cannot choose another team's room. Dashboard data is reloaded from the API after events.
 
 ## AI and scoring
 
-Set `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL`, and optionally `LLM_TIMEOUT_MS`. The adapter expects an OpenAI-compatible chat-completions endpoint with JSON response support. The system stores editable prompts separately and selects global, domain, and team scopes. Scoring values are validated and XP is computed server-side using the configured weights. Worker queues and scheduled releases persist in PostgreSQL and recover after backend restarts.
+Set `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL`, and optionally `LLM_TIMEOUT_MS`. The adapter expects an OpenAI-compatible chat-completions endpoint with JSON response support, so the provider can be swapped by changing environment variables only. The system stores editable prompts separately and selects global, domain, and team scopes. Scoring values are validated and XP is computed server-side using the configured weights. Worker queues and scheduled releases persist in PostgreSQL and recover after backend restarts. Failed evaluations can be retried from the team detail view in the organizer console; a round only finalizes once every answer is evaluated.
 
-## Deployment notes
+## Round lifecycle
 
-Deploy the backend and frontend behind TLS, set `FRONTEND_URL` to the deployed web origin, and apply migrations before starting workers. The organizer profile must be provisioned through a trusted Supabase admin process. Confirm the Supabase project has the expected Auth/JWT configuration. No live Supabase credentials or LLM account were available in this workspace, so external integration and deployed behavior have not been exercised here.
+DRAFT → LIVE ⇄ PAUSED → ENDED. Ending a round expires unanswered questions, evaluates remaining answers, and then unlocks results and the Round 3 export. An ended round cannot be restarted; use `supabase/dev_reset.sql` to create a fresh DRAFT round.
+
+## Deployment
+
+The backend must run as an always-on Node server (WebSockets and background workers), so use a host such as Render or Railway, not a serverless platform. The frontend is a static Vite build (Vercel, Netlify).
+
+**Backend (e.g. Render web service)**
+- Build: `npm install && npm run build -w backend`
+- Start: `npm run start -w backend`
+- Environment: `NODE_ENV=production`, the three `SUPABASE_*` keys, the three `LLM_*` values, and `FRONTEND_URL` set to the deployed web origin (no trailing slash). Production startup fails if any are missing.
+- Run a single instance. Use an always-on plan, or ping `/api/health` regularly so the workers never sleep.
+- Run `npm run setup -w backend` once against the production Supabase project before the event.
+
+**Frontend (e.g. Vercel)**
+- Root directory: `frontend`, framework: Vite.
+- Environment: `VITE_API_URL=https://<api-host>/api`
+- `frontend/vercel.json` rewrites all routes to `index.html` for client-side routing.
+
+After deploying, set `FRONTEND_URL` on the backend to the frontend URL (required for CORS and WebSockets), then run `API_URL=<api>/api npm run smoke -w backend` and `supabase/dev_reset.sql` before the event.
+
+## Status and known limitations
+
+- Unit tests, typecheck, and build pass locally.
+- The end-to-end smoke test and deployed behavior still need to be run against the live Supabase project and LLM provider. Update this section with the results.
+- AI follow-up questions are released as soon as the previous question is answered. The organizer-controlled interval (2–20 min) applies to organizer questions scheduled through the scheduler.
+- Frontend component tests are not included.
