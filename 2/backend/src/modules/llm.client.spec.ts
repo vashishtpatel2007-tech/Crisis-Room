@@ -54,3 +54,24 @@ it('sends requests to the configured provider and model', async () => {
     await new Promise<void>(resolve => provider.close(() => resolve()));
   }
 });
+
+it('tries configured Grok keys in slot order and skips empty slots', async () => {
+  const environment = process.env;
+  const originalFetch = global.fetch;
+  const fetchResponse = jest.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '{"title":"Recovery"}' } }] }));
+  try {
+    process.env = { LLM_PROVIDER: 'grok', GROK_API_KEY_1: 'first', GROK_API_KEY_3: 'third' };
+    global.fetch = fetchResponse;
+    const client = new LlmClient();
+    expect(client.configured).toBe(true);
+    await expect(client.json('Generate a question', {})).resolves.toEqual({ title: 'Recovery' });
+    expect(fetchResponse.mock.calls.map(([, options]) => options.headers.Authorization)).toEqual([
+      'Bearer first', 'Bearer third',
+    ]);
+  } finally {
+    global.fetch = originalFetch;
+    process.env = environment;
+  }
+});

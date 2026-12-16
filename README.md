@@ -56,7 +56,7 @@ The browser and standalone Python tests ignore the hosted database URL. The Post
 
 1. In Round 2 administration, set up the domains, business content, rubric, and question schedule. Create the team accounts before starting Round 1 because starting the hunt locks the roster.
 2. Enter the questions and resource links using the [Round 1 editor guide](1/README.md). Start Round 1 and sign in as two teams in separate browser contexts. Have one team finish. Publish Round 1 standings and check the common leaderboard in a third context.
-3. End Round 1 to open Round 2. Trigger a crisis for one domain and verify that only its teams receive it. Submit and score an answer, then check the scheduled reveal and the organizer's XP view. Publish Round 2 standings when desired.
+3. End Round 1, select advancing teams and click **Proceed to Round 2**. Trigger a crisis for one domain and verify that only its teams receive it. Submit and score an answer, then check the scheduled reveal and the organizer's XP view. Publish Round 2 standings when desired.
 4. Set the base amount and bonus pool in the Round 3 tab before ending Round 2. End Round 2 once evaluations have cleared. Check that the wallets reflect the saved base plus the bonus scaled to the highest finalized XP.
 5. Open a pitch in Round 3. Submit an accepted bid and check the shared live total. Verify that the API rejects a bid above 30% of the sender's remaining wallet. Close bidding, end Round 3, and publish the final totals.
 

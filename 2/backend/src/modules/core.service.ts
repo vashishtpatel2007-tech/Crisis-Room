@@ -1,10 +1,11 @@
 import { Injectable, UnauthorizedException, ForbiddenException, NotFoundException, ConflictException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
+import { LlmClient } from './llm.client';
 import { randomUUID } from 'node:crypto';
 import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 
 export interface SessionRequest { headers: { authorization?: string }; params?: Record<string,string>; }
 type AnswerDto = { questionId: string; body: string; idempotencyKey: string };
-type QuestionDto = { title: string; body: string; scope: string };
+type QuestionDto = { title: string; body: string; scope: string; scheduledFor?: string };
 
 export function loginEmail(login: string) {
   const id = login.trim().toLowerCase();
@@ -22,7 +23,7 @@ type RegistrationChange =
 export class CoreService {
   private readonly admin?: SupabaseClient;
   private readonly public?: SupabaseClient;
-  constructor() {
+  constructor(private readonly llm: LlmClient = new LlmClient()) {
     const url = process.env.SUPABASE_URL; const anon = process.env.SUPABASE_ANON_KEY; const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (url && anon) this.public = createClient(url, anon, { auth: { persistSession: false } });
     if (url && key) this.admin = createClient(url, key, { auth: { persistSession: false } });
@@ -166,7 +167,7 @@ export class CoreService {
       missingDomain: roster.filter(team => !domains.data!.some(d => d.id === team.domain_id)).map(t => t.name),
       missingContext: roster.filter(team => !cases.data!.some(c => c.team_id === team.id &&
         c.background?.trim() && hasText(c.updates) && hasText(c.case_studies))).map(t => t.name),
-      aiConfigured: !!process.env.LLM_API_BASE_URL && !!process.env.LLM_API_KEY && !!process.env.LLM_MODEL,
+      aiConfigured: this.llm.configured,
     };
   }
 
@@ -380,6 +381,16 @@ export class CoreService {
     const { data, error } = await this.userClient(token).rpc('submit_team_answer', { p_team_id: profile.team_id, p_question_id: dto.questionId, p_body: dto.body.trim(), p_idempotency_key: dto.idempotencyKey });
     if (error) throw new BadRequestException(error.message); return data;
   }
+  async saveScopedPrompts(token: string, dto: {
+    scope: 'DOMAIN' | 'TEAM'; target: string; generationPrompt: string; scoringPrompt: string; difficulty: string;
+  }) {
+    await this.organizer(token);
+    const { error } = await this.userClient(token).rpc('round2_save_scoped_prompts', {
+      p_scope: dto.scope, p_target: dto.target, p_generation: dto.generationPrompt.trim(),
+      p_scoring: dto.scoringPrompt.trim(), p_difficulty: dto.difficulty.trim(),
+    });
+    if (error) throw new BadRequestException(error.message);
+  }
   async adminOverview(token: string) {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();
     const db = this.serviceClient();
@@ -387,7 +398,7 @@ export class CoreService {
       this.userClient(token).rpc('admin_round_overview'),
       db.from('domains').select('id,name,board_slot').is('archived_at', null).order('name'),
       db.from('scoring_configs').select('creativity,accuracy,conciseness').order('created_at', { ascending: false }).limit(1).maybeSingle(),
-      db.from('ai_prompt_configs').select('generation_prompt,scoring_prompt').eq('scope','GLOBAL').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+      db.from('ai_prompt_configs').select('scope,domain_id,team_id,generation_prompt,scoring_prompt,difficulty_instructions').order('updated_at', { ascending: false }).order('id', { ascending: false }),
     ]);
     if (overview.error || domains.error || config.error || prompts.error) throw new ServiceUnavailableException('Could not load organizer dashboard');
     const state = overview.data;
@@ -402,13 +413,23 @@ export class CoreService {
       leaderboard = teams.map(team => ({ id: team.teamId, name: team.name, total_xp: team.round2Xp,
         domain: domainsByTeam.get(team.teamId) ?? null }));
     }
-    return { ...state, leaderboard, domains: (domains.data ?? []).map(d => ({ ...d, triggered: started.has(d.id) })), weights: config.data, prompts: prompts.data,
-      aiConfigured: !!process.env.LLM_API_BASE_URL && !!process.env.LLM_API_KEY && !!process.env.LLM_MODEL };
+    return { ...state, leaderboard, domains: (domains.data ?? []).map(d => ({ ...d, triggered: started.has(d.id) })), weights: config.data, prompts: prompts.data?.find(prompt => prompt.scope === 'GLOBAL') ?? null,
+      scopedPrompts: prompts.data?.filter(prompt => prompt.scope !== 'GLOBAL') ?? [],
+      aiConfigured: this.llm.configured };
   }
   async createQuestion(token: string, dto: QuestionDto) {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();
-    const { data, error } = await this.userClient(token).rpc('organizer_create_question', { p_title: dto.title, p_body: dto.body, p_scope: dto.scope, p_actor_id: profile.id });
+    const client = this.userClient(token);
+    const question = { p_title: dto.title, p_body: dto.body, p_scope: dto.scope };
+    const { data, error } = dto.scheduledFor
+      ? await client.rpc('round2_schedule_opening', { ...question, p_at: dto.scheduledFor })
+      : await client.rpc('organizer_create_question', { ...question, p_actor_id: profile.id });
     if (error) throw new BadRequestException(error.message); return data;
+  }
+  async cancelScheduledQuestion(token: string, question: string) {
+    await this.organizer(token);
+    const { error } = await this.userClient(token).rpc('round2_cancel_scheduled_question', { p_question: question });
+    if (error) throw new BadRequestException(error.message);
   }
   async roundAction(token: string, action: string) {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();

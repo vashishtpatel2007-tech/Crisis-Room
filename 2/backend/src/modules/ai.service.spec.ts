@@ -6,7 +6,7 @@ import { Round2Gateway } from './round2.gateway';
 function query<T>(data: T) {
   const response = Promise.resolve({ data, error: null });
   const builder = {
-    select: () => builder, update: () => builder, eq: () => builder, or: () => builder,
+    select: () => builder, update: () => builder, eq: () => builder, neq: () => builder, or: () => builder,
     limit: () => builder, order: () => builder, single: () => response, maybeSingle: () => response,
     then: response.then.bind(response),
   };

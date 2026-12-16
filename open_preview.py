@@ -426,7 +426,7 @@ def respond(path, data, one, team, organizer):
             scores = dict(creativity=7, accuracy=8, conciseness=9)
             xp = round(sum(scores[k]*weights[k] for k in scores), 2)
             score = dict(**scores, weights=weights, xp=xp, reasoning={}, mistakes=[])
-            question_number = one("""select count(*) from questions q where q.team_id=%s and q.round_id=(
+            question_number = one("""select count(*) from questions q where q.team_id=%s and q.status<>'CANCELLED' and q.round_id=(
                 select round_id from questions where id=%s)""", team, submission.questionId)
             prior_choice = " ".join(submission.body.split())[:140]
             follow = dict(
@@ -455,9 +455,16 @@ def respond(path, data, one, team, organizer):
         result.update(aiConfigured=True, domains=one("""select coalesce(jsonb_agg(jsonb_build_object('id',d.id,'name',d.name,'board_slot',d.board_slot,
           'triggered',exists(select 1 from crises c join teams t on c.team_id=t.id where t.domain_id=d.id)) order by d.name),'[]'::jsonb) from domains d where d.archived_at is null"""),
                       weights=one("select (select to_jsonb(s) from scoring_configs s order by created_at desc limit 1)"),
-                      prompts=one("select (select to_jsonb(p) from ai_prompt_configs p where scope='GLOBAL' limit 1)"))
+                      prompts=one("select (select to_jsonb(p) from ai_prompt_configs p where scope='GLOBAL' limit 1)"),
+                      scopedPrompts=one("select coalesce(jsonb_agg(to_jsonb(p) order by p.updated_at desc,p.id desc),'[]') from ai_prompt_configs p where scope<>'GLOBAL'"))
         return result
+    if path.startswith("admin/cancel-question/"):
+        one("select round2_cancel_scheduled_question(%s)", UUID(path.rsplit('/', 1)[-1]))
+        return {"cancelled": True}
     if path == "admin/questions":
+        if data.get("scheduledFor"):
+            return one("select round2_schedule_opening(%s,%s,%s,%s)", data["title"], data["body"],
+                       data["scope"], data["scheduledFor"])
         return one("select organizer_create_question(%s,%s,%s,%s)", data["title"], data["body"], data["scope"], HOST)
     if path.startswith("admin/push/"):
         return dict(released=len(one("select round2_release(%s,true)", path.split('/')[-1])))
@@ -474,6 +481,9 @@ def respond(path, data, one, team, organizer):
             domain_id, data.get("slot"), data.get("name"), team_id)
     elif path == "admin/teams":
         one("select round2_save_team(%s,%s,%s,%s,%s)", data['name'],data['domainId'],data['background'],data['updates'],data['caseStudy'])
+    elif path == "admin/scoped-prompts":
+        one("select round2_save_scoped_prompts(%s,%s,%s,%s,%s)", data["scope"], UUID(data["target"]),
+            data["generationPrompt"], data["scoringPrompt"], data["difficulty"])
     elif path == "admin/settings":
         total = sum(data['weights'].values())
         if total <= 0:
@@ -488,7 +498,7 @@ def respond(path, data, one, team, organizer):
 
 if __name__ == "__main__":
     for key in list(os.environ):
-        if key.startswith(("PG", "SUPABASE_", "ROUND3_", "LLM_")):
+        if key.startswith(("PG", "SUPABASE_", "ROUND3_", "LLM_", "GROK_")):
             del os.environ[key]
     port = int(os.environ.get('EVENT_PORT', '8010'))
     with tempfile.TemporaryDirectory(prefix="cr-open-", dir="/tmp") as folder:

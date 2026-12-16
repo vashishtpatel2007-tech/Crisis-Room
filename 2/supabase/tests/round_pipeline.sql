@@ -137,6 +137,19 @@ reset role;
 insert into auth.sessions(id,user_id) values('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002');
 set role authenticated;
 select round2_save_team('Atlas','20000000-0000-4000-8000-000000000001','Background','Update','Case');
+-- Rehearse scheduling and cancellation without changing the fixture for the rest of the round.
+begin;
+select round2_schedule_opening('Scheduled crisis','Which costs will you cut first?','domain:20000000-0000-4000-8000-000000000001',now()+interval '30 minutes');
+do $$ declare queued jsonb := admin_round_overview()->'questionQueue'; begin
+ if jsonb_array_length(queued)<>1 or queued->0->>'team' is distinct from 'Atlas'
+ then raise exception 'Opening was not scheduled for the intended domain'; end if;
+ perform round2_cancel_scheduled_question((queued->0->>'id')::uuid);
+ if jsonb_array_length(admin_round_overview()->'questionQueue')<>0
+ then raise exception 'Cancelled opening remained queued'; end if;
+ perform organizer_create_question('Replacement opening','Which suppliers will you prioritize?','domain:20000000-0000-4000-8000-000000000001',auth.uid());
+end $$;
+rollback;
+select round2_save_scoped_prompts('DOMAIN','20000000-0000-4000-8000-000000000001','Explore the supply chain','','Use the team history');
 select organizer_create_question('Cash crunch','Which costs will you cut first?','domain:20000000-0000-4000-8000-000000000001',auth.uid());
 do $$ begin
   begin
@@ -181,6 +194,11 @@ begin
 end$$;
 reset role;
 set role service_role;
+do $$ begin
+ if not exists(select 1 from round2_evaluation_inputs i,jsonb_array_elements(i.settings->'prompts') p
+   where p->>'scope'='DOMAIN' and p->>'difficulty_instructions'='Use the team history')
+ then raise exception 'Scoped difficulty instructions were not pinned'; end if;
+end $$;
 select round2_claim_answer(id) as claim from answers \gset
 do $$begin
  if (select round2_claim_answer(id) from answers) is not null then raise exception 'Duplicate claim'; end if;

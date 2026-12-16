@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -482,6 +482,11 @@ test('event organizer changes all three rounds from one admin route', async ({ p
   await start.click();
   await page.getByRole('button', { name: 'End Round 1', exact:true }).click();
   await expect(page.getByRole('button', { name:'Proceed to Round 2' })).toBeDisabled();
+  const standingsDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download standings CSV' }).click();
+  const standings = await standingsDownload;
+  expect(standings.suggestedFilename()).toBe('round-1-standings.csv');
+  expect(await readFile(await standings.path(), 'utf8')).toContain('1,"Atlas","FINISHED",1,1,1000');
   await page.getByRole('checkbox', { name:'Advance Atlas' }).check();
   await page.getByRole('button', { name:'Proceed to Round 2' }).click();
   await expect(page.getByText('Round 2 · LIVE')).toBeVisible();

@@ -366,10 +366,35 @@ export function rankHuntTeams(teams: Result[], total?: number | null) {
     (a.solveElapsedMs ?? Infinity) - (b.solveElapsedMs ?? Infinity) || a.name.localeCompare(b.name));
 }
 
+function reportRank(rows: ReturnType<typeof rankHuntTeams>, index: number) {
+  const team = rows[index];
+  return team.solved ? rows.findIndex(row => row.solved === team.solved && row.solveElapsedMs === team.solveElapsedMs) + 1 : null;
+}
+
+function downloadStandings(rows: ReturnType<typeof rankHuntTeams>, questionCount: number | null) {
+  const csvCell = (value: string | number | null) => {
+    if (typeof value !== 'string') return value ?? '';
+    const text = /^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
+    return '"' + text.replaceAll('"', '""') + '"';
+  };
+  const headings = ['Rank', 'Team', 'Status', 'Questions solved', 'Total questions', 'Elapsed milliseconds'];
+  const records = rows.map((team, index) => [
+    reportRank(rows, index), team.name, team.state, team.solved, questionCount, team.solveElapsedMs,
+  ]);
+  const csv = [headings, ...records].map(record => record.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  const href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = 'round-1-standings.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 function Qualification({ data, pending, selected, onToggle, onProceed }: {
   data: HuntOverview; pending: boolean; selected: string[]; onToggle: (id: string) => void; onProceed: () => void;
 }) {
-  const ordered = rankHuntTeams(data.teams, data.questionCount ?? data.clueCount);
+  const questionCount = data.questionCount ?? data.clueCount;
+  const ordered = rankHuntTeams(data.teams, questionCount);
   const canSelect = data.status === 'ENDED' && !data.round2OpenedAt;
   const advanced = new Set(data.advancedTeamIds);
   return <section className="panel hunt-qualification" aria-labelledby="qualifying-standings">
@@ -377,17 +402,19 @@ function Qualification({ data, pending, selected, onToggle, onProceed }: {
     {data.round2OpenedAt ? <p role="status">Round 2 is open. Selection is locked.</p>
       : <p>{canSelect ? 'Select the teams that will advance to Round 2.' : 'Selection opens when Round 1 ends.'}</p>}
     <ol className="hunt-team-list">
-      {ordered.map(team => <li className="hunt-team-name" key={team.id}>
+      {ordered.map((team, index) => <li className="hunt-team-name" key={team.id}>
         <label className="hunt-selection-row">
           {canSelect && <input type="checkbox" aria-label={`Advance ${team.name}`} checked={selected.includes(team.id)}
             disabled={pending} onChange={() => onToggle(team.id)} />}
-          <span className="hunt-selection-rank">{team.solved === 0 ? '–' : ordered.findIndex(row => row.solved === team.solved && row.solveElapsedMs === team.solveElapsedMs) + 1}</span>
+          <span className="hunt-selection-rank">{reportRank(ordered, index) ?? '–'}</span>
           <strong>{team.name}</strong>
           <span>{team.solved} solved{team.solveElapsedMs != null && ` · ${elapsed(team.solveElapsedMs)}`}</span>
           {data.round2OpenedAt && advanced.has(team.id) && <span className="hunt-team-joined">Advanced</span>}
         </label>
       </li>)}
     </ol>
+    <button type="button" className="btn btn--ghost btn--sm" disabled={!ordered.length}
+      onClick={() => downloadStandings(ordered, questionCount)}>Download standings CSV</button>
     {canSelect && <>
       <p role="status">{selected.length} of {ordered.length} teams selected</p>
       <button className="btn btn--primary" disabled={pending || !selected.length} onClick={onProceed}>Proceed to Round 2</button>

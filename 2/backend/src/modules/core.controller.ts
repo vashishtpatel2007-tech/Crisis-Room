@@ -1,13 +1,13 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseIntPipe, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, ArrayMinSize, IsBoolean, IsIn, Matches, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, ArrayMinSize, IsBoolean, IsISO8601, IsIn, Matches, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { CoreService, SessionRequest } from './core.service';
 import { AiService } from './ai.service';
 import { Round2Gateway } from './round2.gateway';
 
 class SubmitAnswerDto { @IsUUID() questionId!: string; @IsString() @MinLength(1) @MaxLength(4000) body!: string; @IsUUID() idempotencyKey!: string; }
-class CreateQuestionDto { @IsString() @MinLength(3) @MaxLength(160) title!: string; @IsString() @MinLength(10) @MaxLength(8000) body!: string; @IsString() @MaxLength(180) scope!: string; }
+class CreateQuestionDto { @IsString() @MinLength(3) @MaxLength(160) title!: string; @IsString() @MinLength(10) @MaxLength(8000) body!: string; @IsString() @MaxLength(180) scope!: string; @IsOptional() @IsISO8601({ strict: true }) scheduledFor?: string; }
 class LoginDto { @IsString() @MinLength(1) @MaxLength(320) loginId!: string; @IsString() @MinLength(1) @MaxLength(512) password!: string; }
 class RefreshDto { @IsString() @MinLength(1) @MaxLength(8192) refreshToken!: string; }
 class WeightsDto {
@@ -22,6 +22,13 @@ class SettingsDto {
   @ValidateNested() @Type(() => WeightsDto) weights!: WeightsDto;
   @IsString() @MaxLength(12000) generationPrompt!: string;
   @IsString() @MaxLength(12000) scoringPrompt!: string;
+}
+class ScopedPromptsDto {
+  @IsIn(['DOMAIN', 'TEAM']) scope!: 'DOMAIN' | 'TEAM';
+  @IsUUID() target!: string;
+  @IsString() @MaxLength(12000) generationPrompt!: string;
+  @IsString() @MaxLength(12000) scoringPrompt!: string;
+  @IsString() @MaxLength(12000) difficulty!: string;
 }
 class PublicationDto { @IsBoolean() published!: boolean; }
 class RegisterTeamDto {
@@ -164,6 +171,10 @@ export class CoreController {
     this.gateway.changed(result.teamIds);
     return result;
   }
+  @Post('admin/cancel-question/:id') async cancelQuestion(@Req() req: SessionRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await this.core.cancelScheduledQuestion(this.core.bearer(req), id);
+    return { cancelled: true };
+  }
   @Post('admin/push/:domain') async push(@Req() req: SessionRequest, @Param('domain') domain: string) {
     await this.core.organizer(this.core.bearer(req));
     const ids = await this.core.release(domain);
@@ -179,6 +190,10 @@ export class CoreController {
     if (!dto.weights) throw new BadRequestException('Scoring weights are required');
     await this.core.saveSettings(this.core.bearer(req), dto);
     this.gateway.changed();
+    return { saved: true };
+  }
+  @Post('admin/scoped-prompts') async scopedPrompts(@Req() req: SessionRequest, @Body() dto: ScopedPromptsDto) {
+    await this.core.saveScopedPrompts(this.core.bearer(req), dto);
     return { saved: true };
   }
   @Post('admin/domains') async domain(@Req() req: SessionRequest, @Body() dto: DomainDto) {

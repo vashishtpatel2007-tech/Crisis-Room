@@ -53,7 +53,10 @@ await check('Round 3 state and results respond', async () => {
     (state.published || (!results.teams.length && !state.teams.length && !state.pitch));
 });
 report(!!(env.ROUND3_DATABASE_URL && env.ROUND3_ADMIN_TOKEN), 'Hosted wallet settings in this shell');
-report(!!(env.LLM_API_BASE_URL && env.LLM_API_KEY && env.LLM_MODEL), 'AI endpoint, key and model in this shell (provider call still needs rehearsal)');
+const aiMode = (env.LLM_PROVIDER || 'auto').trim().toLowerCase();
+const genericAi = ['auto', 'generic'].includes(aiMode) && !!(env.LLM_API_KEY?.trim() && env.LLM_MODEL?.trim());
+const grokAi = ['auto', 'grok'].includes(aiMode) && [1, 2, 3, 4].some(slot => env[`GROK_API_KEY_${slot}`]?.trim());
+report(genericAi || grokAi, 'AI provider credentials in this shell (provider call still needs rehearsal)');
 
 async function checkSetup() {
   const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {

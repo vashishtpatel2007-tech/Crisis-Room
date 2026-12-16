@@ -8,7 +8,7 @@ Use **Send a clue** during Round 1 to choose a question and send a one-way hint.
 
 Each question needs a resource link. Use a separate link per question and verify access with a participant account. The editor preserves private resource bundles already attached to saved questions.
 
-The download button issues a one-minute signed URL only for the team’s current clue. The final event clues and resources are still pending. The hunt starts an individual clock when the first clue is served. Answers allow unlimited retries, with whitespace and case normalization. Ending the hunt opens Round 2 in the same database transaction. The projector receives a Socket.IO refresh signal when a team advances or the organizer changes the hunt state. The standings API controls publication, and the projector polls as a fallback.
+The download button issues a one-minute signed URL only for the team’s current clue. The final event clues and resources are still pending. The hunt starts an individual clock when the first clue is served. Answers allow unlimited retries, with whitespace and case normalization. After the hunt ends, select teams in the organizer leaderboard and click **Proceed to Round 2**. The organizer can download standings as a CSV. The projector receives a Socket.IO refresh signal when a team advances or the organizer changes the hunt state. The standings API controls publication, and the projector polls as a fallback.
 
 Teams can use an organizer-issued email or team code with their password. Codes are case-insensitive, 3–32 characters, begin with a letter or digit and allow letters, digits, underscores and hyphens. Codes map to internal Auth aliases and do not receive email.
 

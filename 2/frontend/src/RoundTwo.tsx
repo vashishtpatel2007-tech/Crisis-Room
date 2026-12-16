@@ -10,12 +10,19 @@ type Team = { teamId: string; name: string; round2Xp: number };
 type Domain = { id: string; name: string; triggered: boolean; board_slot?: number | null };
 type Evaluation = {
   id: string; team: string; question: string; status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'COMPLETE';
-  score: (Weights & { xp: number }) | null;
+  response?: string; responseMs?: number;
+  score: (Weights & { xp: number; reasoning?: Partial<Record<keyof Weights, string>>; mistakes?: string[] }) | null;
+};
+type ScopedPrompt = {
+  scope: 'DOMAIN' | 'TEAM'; domain_id: string | null; team_id: string | null;
+  generation_prompt: string | null; scoring_prompt: string | null; difficulty_instructions: string | null;
 };
 type Overview = {
   round: Round; domains: Domain[]; weights: Weights | null;
   prompts: { generation_prompt: string | null; scoring_prompt: string | null } | null;
-  leaderboard: { id: string; name: string; domain: string | null; total_xp: number }[];
+  scopedPrompts?: ScopedPrompt[];
+  questionQueue?: { id: string; title: string; team: string; scheduledFor: string }[];
+  leaderboard: { id: string; name: string; domain: string | null; total_xp: number; waiting?: boolean }[];
   evaluations: Evaluation[]; aiConfigured: boolean;
 };
 type Answer = { body: string; evaluation_status: string };
@@ -312,18 +319,23 @@ function DomainBoard({ state, post, push, busy }: {
               <h3>Assigned teams</h3>
               {teams.length ? <ul>{teams.map(team => <li key={team.id}>{team.name} · {team.total_xp} XP</li>)}</ul>
                 : <p className="dim">No teams assigned.</p>}
-              {status !== 'ENDED' && domain && (domain.triggered
+              {status !== 'ENDED' && domain && <>
+                {domain.triggered
                 ? <button className="btn btn--ghost" type="button" disabled={busy || status !== 'LIVE'}
-                  onClick={() => push(domain)}>Push Next Question</button>
-                : <form onSubmit={event => {
+                  onClick={() => push(domain)}>Push Next Question</button> : null}
+                {(!domain.triggered || teams.some(team => team.waiting)) && <form onSubmit={event => {
                   event.preventDefault();
                   const fields = new FormData(event.currentTarget);
-                  void post('admin/questions', { scope: `domain:${domain.id}`, title: fields.get('title'), body: fields.get('body') });
+                  const scheduledFor = fields.get('openingAt');
+                  void post('admin/questions', { scope: `domain:${domain.id}`, title: fields.get('title'), body: fields.get('body'),
+                    scheduledFor: scheduledFor ? new Date(String(scheduledFor)).toISOString() : undefined });
                 }}>
                   <label className="field">Crisis title<input className="input" name="title" minLength={3} maxLength={160} required /></label>
                   <label className="field">Opening question<textarea className="input" name="body" minLength={10} maxLength={8000} required /></label>
+                  <label className="field">Opening time (optional)<input className="input" name="openingAt" type="datetime-local" /></label>
                   <button className="btn btn--primary" disabled={busy || status !== 'LIVE' || !teams.length}>Trigger Crisis</button>
-                </form>)}
+                </form>}
+              </>}
             </section>
           </details>;
         })}
@@ -357,6 +369,40 @@ function DomainBoard({ state, post, push, busy }: {
       </aside>
     </div>
   </section>;
+}
+
+function ScopedPrompts({ state, busy, post }: {
+  state: Overview; busy: boolean; post: (path: string, body: unknown) => Promise<boolean>;
+}) {
+  const [selection, setSelection] = useState('');
+  const [scope, target] = selection.split(':');
+  const saved = state.scopedPrompts?.find(prompt => prompt.scope === scope &&
+    (scope === 'DOMAIN' ? prompt.domain_id : prompt.team_id) === target);
+
+  return <details className="panel">
+    <summary className="panel__title">Domain and team AI prompts</summary>
+    <label className="field">Prompt recipient<select className="input" value={selection}
+      onChange={event => setSelection(event.target.value)}>
+      <option value="">Choose a domain or team</option>
+      <optgroup label="Domains">{state.domains.map(domain => <option key={domain.id}
+        value={`DOMAIN:${domain.id}`}>{domain.name}</option>)}</optgroup>
+      <optgroup label="Teams">{state.leaderboard.map(team => <option key={team.id}
+        value={`TEAM:${team.id}`}>{team.name}</option>)}</optgroup>
+    </select></label>
+    {target && <form key={selection} onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      void post('admin/scoped-prompts', { ...Object.fromEntries(fields), scope, target });
+    }}>
+      <label className="field">Question generation prompt<textarea className="input" name="generationPrompt"
+        maxLength={12000} defaultValue={saved?.generation_prompt ?? ''} /></label>
+      <label className="field">Scoring prompt<textarea className="input" name="scoringPrompt"
+        maxLength={12000} defaultValue={saved?.scoring_prompt ?? ''} /></label>
+      <label className="field">Difficulty instructions<textarea className="input" name="difficulty"
+        maxLength={12000} defaultValue={saved?.difficulty_instructions ?? ''} /></label>
+      <button className="btn btn--ghost" disabled={busy}>Save prompts</button>
+    </form>}
+  </details>;
 }
 
 function Organizer({ state, token, run, busy, onRoundThree }: {
@@ -420,6 +466,7 @@ function Organizer({ state, token, run, busy, onRoundThree }: {
       <p><label><input type="checkbox" name="showXp" defaultChecked={state.round.show_xp} /> Show live XP to each team</label></p>
       <button className="btn btn--primary" disabled={busy}>Save settings</button>
     </form>}
+    {status !== 'ENDED' && <ScopedPrompts state={state} busy={busy} post={post} />}
     {canConfigureDomains && <section className="panel">
       <h2 className="panel__title">Team business context</h2>
       <p className="dim">Add the team’s background, updates, and case study before the first crisis.</p>
@@ -472,6 +519,14 @@ function Organizer({ state, token, run, busy, onRoundThree }: {
       <a className="btn btn--ghost" href="#/leaderboard" target="_blank" rel="noopener">Open leaderboard</a>
       <ol>{state.leaderboard.map(row => <li key={row.id}>{row.name} · {row.domain || 'Unassigned'} · {row.total_xp} XP</li>)}</ol>
     </section>
+    {!!state.questionQueue?.length && <section className="panel">
+      <h2 className="panel__title">Scheduled questions</h2>
+      <ul>{state.questionQueue.map(question => <li key={question.id}>
+        <strong>{question.team}</strong> · {question.title} · {new Date(question.scheduledFor).toLocaleString()}
+        <button className="btn btn--ghost btn--sm" disabled={busy} onClick={() =>
+          void post(`admin/cancel-question/${question.id}`)}>Cancel scheduled question</button>
+      </li>)}</ul>
+    </section>}
     <section className="panel">
       <h2 className="panel__title">Answer evaluations</h2>
       {!state.evaluations.length && <p className="dim">No answers have been submitted.</p>}
@@ -481,6 +536,14 @@ function Organizer({ state, token, run, busy, onRoundThree }: {
           {evaluation.score && <div>
             {evaluation.score.xp} XP · Creativity {evaluation.score.creativity}/10 · Accuracy {evaluation.score.accuracy}/10 · Conciseness {evaluation.score.conciseness}/10
           </div>}
+          {evaluation.response && <details>
+            <summary>Review response{evaluation.responseMs != null && ` · ${Math.round(evaluation.responseMs / 1000)} seconds`}</summary>
+            <p className="r2-copy">{evaluation.response}</p>
+            {Object.entries(evaluation.score?.reasoning ?? {}).map(([dimension, reasoning]) =>
+              <p key={dimension}><strong>{dimension}</strong> · {reasoning}</p>)}
+            {!!evaluation.score?.mistakes?.length && <ul>{evaluation.score.mistakes.map((mistake, index) =>
+              <li key={index}>{mistake}</li>)}</ul>}
+          </details>}
           {evaluation.status === 'FAILED' && <button className="btn btn--ghost btn--sm" disabled={busy}
             onClick={() => void post(`admin/retry/${evaluation.id}`)}>Retry evaluation</button>}
         </li>
