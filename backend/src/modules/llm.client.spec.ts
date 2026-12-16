@@ -12,6 +12,9 @@ describe('LlmClient', () => {
     process.env.LLM_MODEL = 'gpt-4';
     process.env.LLM_API_BASE_URL = 'https://api.openai.com/v1';
     process.env.LLM_TIMEOUT_MS = '30000';
+    for (const slot of [1, 2, 3, 4]) delete process.env[`GROK_API_KEY_${slot}`];
+    process.env.GROK_API_BASE_URL = 'https://api.x.ai/v1';
+    process.env.GROK_MODEL = 'grok-4.7';
   });
 
   afterEach(() => {
@@ -75,5 +78,35 @@ describe('LlmClient', () => {
 
     await expect(client.json('system prompt', { input: 'test' })).rejects.toThrow(ServiceUnavailableException);
     await expect(client.json('system prompt', { input: 'test' })).rejects.toThrow('LLM response did not contain JSON content');
+  });
+
+  it('falls through Grok keys in order and succeeds with the first working key', async () => {
+    process.env.GROK_API_KEY_1 = 'key-one';
+    process.env.GROK_API_KEY_2 = 'key-two';
+    process.env.GROK_API_KEY_3 = 'key-three';
+    process.env.GROK_API_KEY_4 = 'key-four';
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 429 })
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ choices: [{ message: { content: '{"result":"slot-three"}' } }] }) });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(client.json<{ result: string }>('prompt', {})).resolves.toEqual({ result: 'slot-three' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(call => (call[1] as RequestInit).headers)).toEqual([
+      { Authorization: 'Bearer key-one', 'Content-Type': 'application/json' },
+      { Authorization: 'Bearer key-two', 'Content-Type': 'application/json' },
+      { Authorization: 'Bearer key-three', 'Content-Type': 'application/json' },
+    ]);
+  });
+
+  it('reports all configured Grok key failures after trying the configured pool', async () => {
+    process.env.GROK_API_KEY_1 = 'key-one';
+    process.env.GROK_API_KEY_4 = 'key-four';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(client.json('prompt', {})).rejects.toThrow('All 2 configured Grok provider(s) failed in order');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

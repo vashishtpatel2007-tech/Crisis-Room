@@ -59,6 +59,17 @@ function hasAnswerScores(team: any): boolean {
   );
 }
 
+function answerEvaluationFailure(team: any): string | null {
+  for (const question of asArray(team?.questions)) {
+    for (const answer of asArray(question?.answers)) {
+      if (answer?.evaluation_status === 'FAILED') {
+        return answer.evaluation_error || 'Scoring worker marked this answer as failed';
+      }
+    }
+  }
+  return null;
+}
+
 async function main() {
   const orgEmail = process.env.ORG_EMAIL || 'organizer@example.com';
   const orgPassword = process.env.ORG_PASSWORD || 'securepassword123';
@@ -152,13 +163,18 @@ async function main() {
     await post('/team/answers', { questionId: activeQ.question.id, body: 'Smoke test answer from Team Alpha', idempotencyKey: idemKey }, team1Token);
     pass(currentStep);
 
-    // 9. Poll /admin/teams/:id until answer_scores exists (90s)
+    // 9. Poll /admin/teams/:id until answer_scores exists (240s)
     currentStep = '9. Poll /admin/teams/:id until answer_scores exists';
     console.log('\n=== STEP 9: Poll /admin/teams/:id until answer_scores exists ===');
     await poll(
-      () => get<any>(`/admin/teams/${team1Id}`, orgToken),
+      async () => {
+        const team = await get<any>(`/admin/teams/${team1Id}`, orgToken);
+        const failure = answerEvaluationFailure(team);
+        if (failure) throw new Error(`Scoring failed before answer_scores were written: ${failure}. Check the configured Grok/LLM credentials and backend logs.`);
+        return team;
+      },
       team => hasAnswerScores(team),
-      90_000,
+      240_000,
       2_000,
       'answer_scores',
     );

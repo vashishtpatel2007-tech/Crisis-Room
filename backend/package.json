@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "setup": "ts-node scripts/setup.ts",
-    "smoke": "ts-node scripts/smoke.ts"
+    "smoke": "ts-node scripts/smoke.ts",
+    "start": "node dist/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.0",

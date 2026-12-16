@@ -16,7 +16,7 @@ Responsive business crisis simulation with participant and organizer portals, a 
 
 ## Setup
 
-Requirements: Node.js 20+, npm 10+, a Supabase project, and an OpenAI-compatible LLM API key.
+Requirements: Node.js 20+, npm 10+, and a Supabase project. Configure either a Grok failover key or an OpenAI-compatible LLM provider for scoring.
 
 1. Copy `.env.example` to `.env` in the repository root and fill in:
 
@@ -24,8 +24,11 @@ Requirements: Node.js 20+, npm 10+, a Supabase project, and an OpenAI-compatible
    |---|---|
    | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase project (Settings → API) |
    | `SUPABASE_DB_URL` | Postgres connection string used by the setup script (use the Session pooler string) |
-   | `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL` | Any OpenAI-compatible provider, e.g. Groq: `https://api.groq.com/openai/v1` |
-   | `LLM_TIMEOUT_MS` | Optional, default 30000 |
+   | `GROK_API_KEY_1` through `GROK_API_KEY_4` | Optional xAI keys tried in order; the next configured key is attempted if a request fails |
+   | `GROK_API_BASE_URL`, `GROK_MODEL` | Optional Grok settings; defaults are `https://api.x.ai/v1` and `grok-4.7` |
+   | `GROK_TIMEOUT_MS` | Optional per-key timeout, defaults to 12000 ms |
+   | `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL` | Optional fallback provider used when no Grok keys are set |
+   | `LLM_TIMEOUT_MS` | Generic provider timeout, defaults to 30000 ms |
    | `ORG_EMAIL`, `ORG_PASSWORD` | First organizer account (password at least 10 characters) |
    | `FRONTEND_URL`, `VITE_API_URL` | Only if they differ from `http://localhost:5173` and `http://localhost:3000/api` |
 
@@ -35,7 +38,7 @@ Requirements: Node.js 20+, npm 10+, a Supabase project, and an OpenAI-compatible
    - Creates the organizer in Supabase Auth with a matching `profiles` row (role `ORGANIZER`).
    - Safe to re-run.
    - Alternatively, paste the SQL files into the Supabase SQL editor in the same order and create the organizer manually.
-4. Disable public signup in Supabase Auth settings. Organizers create team accounts from the console.
+4. Disable public signup in Supabase Auth settings. Organizers create team accounts from the console. Team users sign in at `/team/login` using the login ID and password their organizer provides.
 5. Run `npm run dev`. The API runs at `localhost:3000`; Vite runs at `localhost:5173`.
 
 Never put the service role key or LLM credentials in frontend environment variables. Never commit `.env`.
@@ -63,7 +66,7 @@ npm run smoke -w backend
 
 Set `API_URL` to test a deployed API (default `http://localhost:3000/api`). The script runs the full event flow and prints PASS/FAIL per step: organizer login, domain and team creation, round start, question delivery, team sign-in, answer submission, LLM scoring, round end, finalization, and `round3_budget_export`.
 
-The smoke test uses the single round, so reset the data before the real event: paste `supabase/dev_reset.sql` into the Supabase SQL editor. It deletes all event data (teams, questions, answers, scores, XP, rounds), keeps organizer profiles and domains, and recreates one DRAFT "Round 02".
+Step 9 polls the organizer team detail for an evaluation score. If scoring fails, the test now reports the answer failure reason immediately instead of waiting for the full poll timeout. It waits up to four minutes to allow the configured scoring failover and retry flow. The smoke test uses the single round, so reset the data before the real event: paste `supabase/dev_reset.sql` into the Supabase SQL editor. It deletes all event data (teams, questions, answers, scores, XP, rounds), keeps organizer profiles and domains, and recreates one DRAFT "Round 02".
 
 ## API and live updates
 
@@ -73,7 +76,7 @@ Socket.IO authenticates with the Supabase access token. Rooms are assigned from 
 
 ## AI and scoring
 
-Set `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL`, and optionally `LLM_TIMEOUT_MS`. The adapter expects an OpenAI-compatible chat-completions endpoint with JSON response support, so the provider can be swapped by changing environment variables only. The system stores editable prompts separately and selects global, domain, and team scopes. Scoring values are validated and XP is computed server-side using the configured weights. Worker queues and scheduled releases persist in PostgreSQL and recover after backend restarts. Failed evaluations can be retried from the team detail view in the organizer console; a round only finalizes once every answer is evaluated.
+Set one or more `GROK_API_KEY_1` through `GROK_API_KEY_4` values to enable ordered Grok failover. The backend attempts configured keys in slot order and tries the next key on timeout, provider error, or invalid JSON. The shared Grok endpoint and model default to `https://api.x.ai/v1` and `grok-4.7`; per-slot base URL and model overrides are supported. If no Grok key is configured, the adapter uses `LLM_API_KEY`, `LLM_API_BASE_URL`, and `LLM_MODEL` as a provider-neutral fallback. The system stores editable prompts separately and selects global, domain, and team scopes. Scoring values are validated and XP is computed server-side using the configured weights. Worker queues and scheduled releases persist in PostgreSQL and recover after backend restarts. Failed evaluations can be retried from the team detail view in the organizer console; a round only finalizes once every answer is evaluated.
 
 ## Round lifecycle
 
@@ -86,7 +89,7 @@ The backend must run as an always-on Node server (WebSockets and background work
 **Backend (e.g. Render web service)**
 - Build: `npm install && npm run build -w backend`
 - Start: `npm run start -w backend`
-- Environment: `NODE_ENV=production`, the three `SUPABASE_*` keys, the three `LLM_*` values, and `FRONTEND_URL` set to the deployed web origin (no trailing slash). Production startup fails if any are missing.
+- Environment: `NODE_ENV=production`, the three `SUPABASE_*` keys, either one `GROK_API_KEY_1` through `GROK_API_KEY_4` value or all three `LLM_*` values, and `FRONTEND_URL` set to the deployed web origin (no trailing slash). Production startup fails if any are missing.
 - Run a single instance. Use an always-on plan, or ping `/api/health` regularly so the workers never sleep.
 - Run `npm run setup -w backend` once against the production Supabase project before the event.
 

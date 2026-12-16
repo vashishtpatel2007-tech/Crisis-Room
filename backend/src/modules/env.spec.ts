@@ -75,7 +75,23 @@ describe('validateEnvironment', () => {
         LLM_API_KEY: '',
         LLM_API_BASE_URL: '',
         LLM_MODEL: '',
-      })).toThrow('Production requires LLM_API_KEY, LLM_API_BASE_URL and LLM_MODEL');
+      })).toThrow('Production requires one Grok API key or LLM_API_KEY, LLM_API_BASE_URL and LLM_MODEL');
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
+  it('accepts a configured Grok failover key in production without generic LLM credentials', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(() => validateEnvironment({
+        ...baseConfig,
+        LLM_API_KEY: '',
+        LLM_API_BASE_URL: '',
+        LLM_MODEL: '',
+        GROK_API_KEY_1: 'xai-test-key',
+      })).not.toThrow();
     } finally {
       process.env.NODE_ENV = originalEnv;
     }
