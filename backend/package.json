@@ -1,16 +1,37 @@
 {
-  "name": "crisis-rooms",
-  "private": true,
+  "name": "@crisis-rooms/backend",
   "version": "1.0.0",
-  "workspaces": ["frontend", "backend"],
+  "private": true,
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev -w backend\" \"npm:dev -w frontend\"",
-    "build": "npm run build -w backend && npm run build -w frontend",
-    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
-    "test": "npm run test -w backend && npm run test -w frontend"
+    "dev": "node --watch -r ts-node/register src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "setup": "ts-node scripts/setup.ts",
+    "smoke": "ts-node scripts/smoke.ts"
   },
-  "devDependencies": { "concurrently": "^9.1.2", "typescript": "^5.7.3" },
-  "overrides": {
-    "vite": { "rollup": "npm:@rollup/wasm-node@^4" }
+  "dependencies": {
+    "@nestjs/common": "^12.7.0",
+    "@nestjs/config": "^12.1.1",
+    "@nestjs/core": "^12.7.0",
+    "@nestjs/platform-express": "^12.7.0",
+    "@nestjs/platform-socket.io": "^12.7.0",
+    "@nestjs/throttler": "^6.8.0",
+    "@nestjs/websockets": "^12.7.0",
+    "@supabase/supabase-js": "^2.47.10",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "helmet": "^8.0.0",
+    "pg": "^8.13.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2"
   }
 }

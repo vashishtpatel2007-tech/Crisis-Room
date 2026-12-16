@@ -62,8 +62,7 @@ async function main() {
       const msg = userError?.message ?? 'Failed to create organizer user';
       if (/already|registered|exists/i.test(msg)) {
         const { data: list, error: listError } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-        const existing = list?.users?.find(u => u.email?.toLowerCase() === orgEmail.toLowerCase());
-        if (listError || !existing) throw new Error(`Organizer already exists but could not be located: ${msg}`);
+        const existing = (list as any)?.users?.find((u: any) => u.email?.toLowerCase() === orgEmail.toLowerCase());        if (listError || !existing) throw new Error(`Organizer already exists but could not be located: ${msg}`);
         userId = existing.id;
         console.log(`Organizer user already exists, reusing: ${userId}`);
       } else {

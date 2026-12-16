@@ -16,10 +16,12 @@ create unique index if not exists prompt_domain_unique on public.ai_prompt_confi
 create unique index if not exists prompt_team_unique on public.ai_prompt_configs(team_id) where scope='TEAM';
 
 drop policy if exists xp_admin_or_final_self on public.team_xp;
+do $$ begin
 create policy xp_admin_or_final_self on public.team_xp for select using(
  (team_id=(select team_id from profiles where id=auth.uid()) and exists(select 1 from rounds where status='ENDED' and finalization_complete))
  or exists(select 1 from profiles where id=auth.uid() and role='ORGANIZER')
 );
+exception when duplicate_object then null; end $$;
 
 create or replace function public.organizer_round_action(p_action text,p_actor_id uuid) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare r rounds;
@@ -242,7 +244,7 @@ begin
  if auth.uid() is null or not exists(select 1 from profiles where id=auth.uid() and role='ORGANIZER') then raise exception 'forbidden'; end if;
  if p_archive and exists(select 1 from teams where domain_id=p_domain_id and archived_at is null) then raise exception 'reassign or archive teams before archiving this domain'; end if;
  update domains set name=trim(p_name),archived_at=case when p_archive then now() else null end where id=p_domain_id;
- if not found then raise exception 'domain not found'; end if;
+ if not found then raise exception 'domain not found'; end if.
  insert into audit_logs(actor_id,action,entity_type,entity_id) values(p_actor_id,case when p_archive then 'domain.archived' else 'domain.updated' end,'domain',p_domain_id);
  return jsonb_build_object('domainId',p_domain_id,'name',trim(p_name),'archived',p_archive);
 end $$;
@@ -269,4 +271,3 @@ grant execute on function public.organizer_schedule_next(uuid,int) to authentica
 grant execute on function public.organizer_cancel_question(uuid,uuid) to authenticated;
 grant execute on function public.organizer_update_team(uuid,text,uuid,boolean,uuid) to authenticated;
 grant execute on function public.organizer_update_domain(uuid,text,boolean,uuid) to authenticated;
-

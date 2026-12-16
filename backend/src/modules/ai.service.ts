@@ -48,7 +48,7 @@ export class ScoringService implements OnModuleInit, OnModuleDestroy {
       const {data:team}=await db.from('teams').select('id,name,domain_id,domains(name,prompt)').eq('id',answer.team_id).single();
       const {data:context}=await db.from('business_contexts').select('*').eq('team_id',answer.team_id).maybeSingle();
       const {data:question}=await db.from('questions').select('*').eq('id',answer.question_id).single();
-      const {data:history}=await db.from('questions').select('id,parent_question_id,source,title,body,status,created_at,answers(body,submitted_at,answer_scores(creativity,accuracy,conciseness,mistakes,final_xp))').eq('team_id',answer.team_id).order('created_at');
+      const {data:history}=await db.from('questions').select('id,parent_question_id,source,title,body,status,created_at,answers!answers_question_id_fkey(body,submitted_at,answer_scores(creativity,accuracy,conciseness,mistakes,final_xp))').eq('team_id',answer.team_id).order('created_at');
       const {data:teamXp}=await db.from('team_xp').select('total_xp').eq('team_id',answer.team_id).maybeSingle();
       const {data:scoreConfig}=await db.from('scoring_configs').select('creativity,accuracy,conciseness').order('created_at',{ascending:false}).limit(1).maybeSingle();
       const {data:prompts}=await db.from('ai_prompt_configs').select('*');

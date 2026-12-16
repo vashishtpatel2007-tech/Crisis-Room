@@ -16,7 +16,7 @@ export class QuestionGenService {
     const [teamResult,contextResult,historyResult,xpResult,promptResult,evaluationResult]=await Promise.all([
       db.from('teams').select('id,name,domain_id,domains(name,prompt)').eq('id',teamId).single(),
       db.from('business_contexts').select('*').eq('team_id',teamId).maybeSingle(),
-      db.from('questions').select('id,parent_question_id,source,title,body,status,created_at,answers(body,submitted_at,answer_scores(creativity,accuracy,conciseness,mistakes))').eq('team_id',teamId).order('created_at'),
+      db.from('questions').select('id,parent_question_id,source,title,body,status,created_at,answers!answers_question_id_fkey(body,submitted_at,answer_scores(creativity,accuracy,conciseness,mistakes))').eq('team_id',teamId).order('created_at'),
       db.from('team_xp').select('total_xp').eq('team_id',teamId).maybeSingle(),
       db.from('ai_prompt_configs').select('*'),
       db.from('answer_scores').select('creativity,accuracy,conciseness,reasoning,mistakes,difficulty_recommendation').eq('answer_id',answerId).single(),
