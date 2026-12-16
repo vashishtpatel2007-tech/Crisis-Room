@@ -42,8 +42,9 @@ const load = (): Db => JSON.parse(localStorage.getItem(KEY) ?? 'null') ??
 const save = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
 
 function allocate(roster: RosterEntry[]): Team[] {
+  const highest = Math.max(0, ...roster.map(r => r.round2Xp));
   return roster.map((r) => {
-    const start = Math.floor(r.round2Xp * 2 / 5);
+    const start = 100 + (highest ? Math.floor(r.round2Xp * 100 / highest) : 0);
     return { ...r, startingBudget: start, remainingBudget: start, received: 0 };
   });
 }

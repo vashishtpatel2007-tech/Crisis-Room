@@ -24,11 +24,12 @@ const LINKS = [
   ['#/round-1', 'Round 1'],
   ['#/round-2', 'Round 2'],
   ['#/round-3', 'Round 3'],
+  ['#/admin', 'Organizer'],
 ] as const;
 
 const LEADERBOARD = '#/leaderboard';
 
-export function Nav({ route }: { route: string }) {
+export function Nav({ route, showLeaderboard = true }: { route: string; showLeaderboard?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <header className={`nav ${open ? 'is-open' : ''}`}>
@@ -47,9 +48,9 @@ export function Nav({ route }: { route: string }) {
         ))}
       </nav>
       <div className="nav__actions">
-        <a className="btn btn--primary nav__btn" href={LEADERBOARD} aria-current={route === LEADERBOARD ? 'page' : undefined}>
+        {showLeaderboard && <a className="btn btn--primary nav__btn" href={LEADERBOARD} aria-current={route === LEADERBOARD ? 'page' : undefined}>
           Leaderboard <Arrow />
-        </a>
+        </a>}
         <button className={`nav__toggle ${open ? 'is-open' : ''}`} aria-label="Menu" onClick={() => setOpen(!open)}>
           <span />
           <span />
@@ -61,9 +62,9 @@ export function Nav({ route }: { route: string }) {
             {label}
           </a>
         ))}
-        <a href={LEADERBOARD} onClick={() => setOpen(false)} aria-current={route === LEADERBOARD ? 'page' : undefined}>
+        {showLeaderboard && <a href={LEADERBOARD} onClick={() => setOpen(false)} aria-current={route === LEADERBOARD ? 'page' : undefined}>
           Leaderboard
-        </a>
+        </a>}
       </div>
     </header>
   );
@@ -97,7 +98,7 @@ export function LiveTag({ online }: { online: boolean }) {
 }
 
 export function Notice({ kind, children }: { kind: 'ok' | 'err' | 'warn'; children: ReactNode }) {
-  return <div className={`notice notice--${kind}`}>{children}</div>;
+  return <div role={kind === 'err' ? 'alert' : 'status'} className={`notice notice--${kind}`}>{children}</div>;
 }
 
 export function Credits({ n, className = '' }: { n: string; className?: string }) {

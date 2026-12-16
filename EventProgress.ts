@@ -33,6 +33,6 @@ export function useEventProgress(enabled = true) {
 
 export function activeRoundLink(progress?: EventProgress) {
   if (progress?.roundThreeReady) return '#/round-3';
-  if (progress?.huntStatus === 'ENDED' || ['LIVE', 'PAUSED', 'ENDED'].includes(progress?.roundTwoStatus ?? '')) return '#/round-2';
+  if (['LIVE', 'PAUSED', 'ENDED'].includes(progress?.roundTwoStatus ?? '')) return '#/round-2';
   return '#/round-1';
 }

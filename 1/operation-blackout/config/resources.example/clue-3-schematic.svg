@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 100">
+  <rect width="320" height="100" fill="#f5f0e7" />
+  <rect x="12" y="12" width="296" height="76" fill="none" stroke="#221f1c" stroke-width="2" />
+  <text x="28" y="56" font-family="serif" font-size="16" fill="#221f1c">SECTOR: sample-answer-3</text>
+</svg>

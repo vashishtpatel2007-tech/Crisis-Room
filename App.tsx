@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Footer, Nav } from './ui';
-import { Admin } from './3/frontend/src/views/Admin';
+import { openPreview, usePreviewPresence } from './EventSession';
+import { EventAdmin } from './EventAdmin';
 import { Board } from './3/frontend/src/views/Board';
 import { Invest } from './3/frontend/src/views/Invest';
-import { Landing } from './3/frontend/src/views/Landing';
 import { RoundTwo } from './2/frontend/src/RoundTwo';
 import { EventHome, EventLeaderboard } from './Event';
 import { RoundOne } from './1/RoundOne';
@@ -24,19 +24,22 @@ function useRoute() {
 
 export function App() {
   const route = useRoute();
+  usePreviewPresence();
+  if (route === '#/leaderboard' || (openPreview && route === '#/board')) return <EventLeaderboard />;
+
   const views: Record<string, React.ReactNode> = {
     '#/round-1': <RoundOne />,
     '#/round-2': <RoundTwo />,
-    '#/round-3': <Landing />,
-    '#/leaderboard': <EventLeaderboard />,
+    '#/round-3': <Invest />,
     '#/invest': <Invest />,
     '#/board': <Board />,
-    '#/admin': <Admin />,
+    '#/admin': <EventAdmin />,
   };
   return (
     <>
       <div className="grain" aria-hidden />
       <Nav route={route} />
+      {openPreview && <div className="wrap mono-label" style={{ paddingBlock: 12 }}>Local rehearsal · Sample scoring</div>}
       {views[route] ?? <EventHome />}
       <Footer />
     </>

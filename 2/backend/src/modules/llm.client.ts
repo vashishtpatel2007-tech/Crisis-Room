@@ -5,9 +5,9 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 export class LlmClient {
   async json<T>(system: string, payload: unknown): Promise<T> {
     const key = process.env.LLM_API_KEY;
-    const base = (process.env.LLM_API_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+    const base = process.env.LLM_API_BASE_URL?.replace(/\/$/, '');
     const model = process.env.LLM_MODEL;
-    if (!key || !model) throw new ServiceUnavailableException('LLM_API_KEY and LLM_MODEL are required for AI evaluation');
+    if (!base || !key || !model) throw new ServiceUnavailableException('LLM_API_BASE_URL, LLM_API_KEY and LLM_MODEL are required for AI evaluation');
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), Number(process.env.LLM_TIMEOUT_MS || 30000));
     try {

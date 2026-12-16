@@ -10,6 +10,7 @@ FastAPI serves the built frontend and the API at the same origin. Browse [the lo
 | `POST /api/round/start-from-round2` | Event organizer | Loads the final Round 2 roster and fractional XP from the Round 2 API. Allocates budgets once. Repeating the same final XP snapshot returns the existing wallets and balances. |
 | `POST /api/round/team-from-round2` | Event team | Exchanges an active team session for access to that team's Round 3 budget. |
 | `GET /api/round/state` | Public, team, or organizer | Returns `started`, `published`, `isOrganizer`, `pitch`, and `teams`. Authorized teams can see the active pitch and its total before publication. Organizers can also see private standings. |
+| `POST /api/admin/budget-settings` | Organizer | Save `{"baseAmount":100,"bonusPool":100}` before wallet allocation. Locked afterward with HTTP 409. |
 | `POST /api/admin/pitch` | Organizer | Pass `{"teamId":"beacon"}` to open that pitch or `{"teamId":null}` to close bidding. Switching teams closes the previous window. |
 | `GET /api/budget` | Team | Returns the authenticated team’s budget, current cap, and bid history. |
 | `POST /api/bids` | Team | Accepts `{"targetTeamId":"beacon","pitchVersion":1,"amount":60}` and returns a receipt. |

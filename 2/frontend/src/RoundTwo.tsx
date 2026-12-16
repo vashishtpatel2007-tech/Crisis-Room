@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
-import { ADMIN_TOKEN } from '../../../3/frontend/src/lib/session';
-import { api, linkRoundThreeTeam, request, RequestFailure, SignIn, useEventSession, type Session } from '../../../EventSession';
-import { HuntControls } from '../../../1/RoundOne';
+import { api, linkRoundThreeTeam, request, RequestFailure, sessionAccessToken, SignIn, openPreview, useEventSession, type Session } from '../../../EventSession';
 import { useEventProgress } from '../../../EventProgress';
-import { Eyebrow, Notice } from '../../../ui';
+import { Arrow, Eyebrow, Notice } from '../../../ui';
 
-type Round = { status: 'DRAFT' | 'LIVE' | 'PAUSED' | 'ENDED'; question_interval_minutes: number; question_limit: number; show_xp: boolean };
+type Round = { status: 'DRAFT' | 'LIVE' | 'PAUSED' | 'ENDED'; question_interval_minutes: number; question_limit: number; show_xp: boolean; standings_published?: boolean };
 type Weights = { creativity: number; accuracy: number; conciseness: number };
 type Team = { teamId: string; name: string; round2Xp: number };
-type Domain = { id: string; name: string };
+type Domain = { id: string; name: string; triggered: boolean; board_slot?: number | null };
+type Evaluation = {
+  id: string; team: string; question: string; status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'COMPLETE';
+  score: (Weights & { xp: number }) | null;
+};
 type Overview = {
   round: Round; domains: Domain[]; weights: Weights | null;
   prompts: { generation_prompt: string | null; scoring_prompt: string | null } | null;
   leaderboard: { id: string; name: string; domain: string | null; total_xp: number }[];
-  failed: { id: string; team_id: string }[]; aiConfigured: boolean;
+  evaluations: Evaluation[]; aiConfigured: boolean;
 };
 type Answer = { body: string; evaluation_status: string };
 type TeamState = {
@@ -24,10 +26,11 @@ type TeamState = {
   results: { totalXP: number } | null;
 };
 
-export async function getRoundTwoResults(signal?: AbortSignal): Promise<Team[]> {
+export async function getRoundTwoResults(signal?: AbortSignal): Promise<{ published: boolean; teams: Team[] }> {
   const response = await fetch('/api/round2/results', { signal, cache: 'no-store' });
   if (!response.ok) throw new Error('Round 2 standings are unavailable');
-  return (await response.json() as { teams: Team[] }).teams;
+  const { published, teams } = await response.json() as { published?: boolean; teams: Team[] | null };
+  return { published: published ?? !!teams?.length, teams: teams ?? [] };
 }
 
 export function RoundTwo() {
@@ -39,7 +42,9 @@ export function RoundTwo() {
           <div><Eyebrow>Round 02</Eyebrow><h1 className="display">Business Crisis</h1></div>
           {session && <button className="btn btn--ghost" onClick={endSession}>Sign out</button>}
         </div>
-        {session ? <Dashboard key={session.accessToken} session={session} endSession={endSession} /> : <SignIn onLogin={signIn} />}
+        {session?.profile.role === 'ORGANIZER'
+          ? <a href="#/admin" className="btn btn--primary">Open event administration</a>
+          : session ? <Dashboard key={session.profile.team_id} session={session} endSession={endSession} /> : <SignIn onLogin={signIn} />}
       </div>
     </main>
   );
@@ -47,9 +52,18 @@ export function RoundTwo() {
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 
-function Dashboard({ session, endSession }: { session: Session; endSession: () => void }) {
+export function RoundTwoControls({ session, endSession, onRoundThree }: {
+  session: Session; endSession: () => void; onRoundThree: () => void;
+}) {
+  return <Dashboard session={session} endSession={endSession} onRoundThree={onRoundThree} />;
+}
+
+function Dashboard({ session, endSession, onRoundThree }: {
+  session: Session; endSession: () => void; onRoundThree?: () => void;
+}) {
   const [state, setState] = useState<TeamState | Overview>();
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const requestSequence = useRef(0);
   const token = session.accessToken;
@@ -57,22 +71,34 @@ function Dashboard({ session, endSession }: { session: Session; endSession: () =
   const refresh = useCallback(async () => {
     const id = ++requestSequence.current;
     try {
-      const state = await api<TeamState | Overview>(admin ? 'admin/overview' : 'team/state', token);
-      if (id === requestSequence.current) setState(state);
+      const next = admin
+        ? await api<Overview>('admin/overview', token).then(overview => ({
+          ...overview,
+          domains: overview.domains ?? [],
+          leaderboard: overview.leaderboard ?? [],
+          evaluations: overview.evaluations ?? [],
+        }))
+        : await api<TeamState>('team/state', token);
+      if (id === requestSequence.current) { setState(next); setLoadError(''); }
     } catch (err) {
       if (id !== requestSequence.current) return;
       if (err instanceof RequestFailure && err.status === 401) endSession();
-      else setError((err as Error).message);
+      else setLoadError((err as Error).message);
     }
   }, [admin, endSession, token]);
 
   useEffect(() => {
-    void refresh();
-    const socket = io({ path: '/round2/socket.io', transports: ['polling'], auth: { token } });
-    socket.on('connect', refresh);
-    socket.on('round2:changed', refresh);
-    const interval = setInterval(refresh, 5000);
-    return () => { requestSequence.current++; clearInterval(interval); socket.disconnect(); };
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      await refresh();
+      if (active) timer = setTimeout(poll, openPreview ? 1000 : 5000);
+    }
+    void poll();
+    const socket = openPreview ? undefined : io({ path: '/round2/socket.io', transports: ['polling', 'websocket'], auth: { token } });
+    socket?.on('connect', refresh);
+    socket?.on('round2:changed', refresh);
+    return () => { active = false; requestSequence.current++; clearTimeout(timer); socket?.disconnect(); };
   }, [refresh, token]);
 
   const run: Run = async action => {
@@ -86,54 +112,79 @@ function Dashboard({ session, endSession }: { session: Session; endSession: () =
     } finally { setBusy(false); }
   };
   return <>
-    {error && <Notice kind="err">{error}</Notice>}
+    {(error || loadError) && <Notice kind="err">{error || loadError}</Notice>}
     {!state && <p className="dim">Loading the Round 2 dashboard…</p>}
     {state && (admin
-      ? <Organizer state={state as Overview} token={token} run={run} busy={busy} />
+      ? <Organizer state={state as Overview} token={token} run={run} busy={busy} onRoundThree={onRoundThree} />
       : <Participant state={state as TeamState} token={token} run={run} busy={busy} />)}
   </>;
 }
 
 function Participant({ state, token, run, busy }: { state: TeamState; token: string; run: Run; busy: boolean }) {
-  const [tab, setTab] = useState<'context' | 'growth'>('context');
-  const [body, setBody] = useState('');
+  const [draft, setDraft] = useState<{ question: string; text: string }>();
+  const [acknowledged, setAcknowledged] = useState<string>();
+  const [failedQuestion, setFailedQuestion] = useState<string>();
+  const responseInput = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ question: string; body: string; key: string }>();
-  const current = state.questions.find(item => item.question.status === 'ACTIVE')?.question;
-  useEffect(() => { setBody(''); }, [current?.id]);
+  const sending = useRef(false);
+  const current = state.round.status === 'LIVE'
+    ? state.questions.find(item => item.question.status === 'ACTIVE')?.question : undefined;
+  const body = draft && draft.question === current?.id ? draft.text : '';
+
+  function openCrisis() {
+    if (!current || !responseInput.current) return;
+    setAcknowledged(current.id);
+    const input = responseInput.current;
+    input.focus({ preventScroll: true });
+    input.closest('form')?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      block: 'start',
+    });
+  }
   const answered = state.questions.filter(item => item.answer).length;
+  const evaluated = state.questions.filter(item => item.answer?.evaluation_status === 'COMPLETE').length;
+  const growth = state.results ? Number(state.results.totalXP) : evaluated * 10;
+  const target = state.round.question_limit * 10;
   async function submitAnswer(event: FormEvent) {
     event.preventDefault();
-    if (!current || !body.trim()) return;
+    if (!current || busy || sending.current || !body.trim()) return;
     const text = body.trim();
     if (attempt.current?.question !== current.id || attempt.current.body !== text) {
       attempt.current = { question: current.id, body: text, key: crypto.randomUUID() };
     }
     const key = attempt.current.key;
-    if (await run(() => api('team/answers', token, { questionId: current.id, body: text, idempotencyKey: key }))) {
-      setBody('');
-      attempt.current = undefined;
+    sending.current = true;
+    setFailedQuestion(undefined);
+    try {
+      if (await run(() => api('team/answers', token, { questionId: current.id, body: text, idempotencyKey: key }))) {
+        setDraft(previous => previous?.question === current.id ? undefined : previous);
+        attempt.current = undefined;
+      } else {
+        setFailedQuestion(current.id);
+      }
+    } finally {
+      sending.current = false;
     }
   }
   const ready = useEventProgress(state.round.status === 'ENDED')?.roundThreeReady;
   const redirect = useRef(false);
   const continueToRoundThree = useCallback(async () => {
     await linkRoundThreeTeam(token);
-    location.hash = '#/invest';
+    location.hash = '#/round-3';
   }, [token]);
   useEffect(() => {
     if (state.round.status !== 'ENDED' || !ready || redirect.current) return;
     redirect.current = true;
     void run(continueToRoundThree);
   }, [state.round.status, ready, run, continueToRoundThree]);
-  return <>
-    <section className="panel">
+  return <div className="r2-team-desk">
+    <section className="r2-desk-header" aria-label="Team status">
       <h2 className="panel__title">{state.team.name} · {state.team.domain ?? 'Business team'}</h2>
-      <p>{state.round.status}</p>
-      <div className="row">
-        <button type="button" className="btn btn--ghost" aria-pressed={tab === 'context'} onClick={() => setTab('context')}>Business Context</button>
-        <button type="button" className="btn btn--ghost" aria-pressed={tab === 'growth'} onClick={() => setTab('growth')}>Business Growth</button>
-      </div>
-      {tab === 'context' ? <>
+      <span className={`live${state.round.status === 'LIVE' ? '' : ' is-off'}`}>{state.round.status}</span>
+    </section>
+    <div className="desk r2-team-cards">
+      <section className="poster-card r2-context-card" aria-labelledby="business-context-heading">
+        <h3 id="business-context-heading" className="panel__title">Business Context</h3>
         <p>{state.context?.background || 'Business context will appear when provided by the organizer.'}</p>
         {(['updates', 'case_studies'] as const).map(key => {
           const items = (state.context?.[key] ?? []).flatMap(entry => {
@@ -143,20 +194,52 @@ function Participant({ state, token, run, busy }: { state: TeamState; token: str
             const text = [item.title, item.body ?? item.summary ?? item.description].filter(part => typeof part === 'string').join(' · ');
             return text ? [text] : [];
           });
-          return items.length ? <div key={key}><h3>{key === 'updates' ? 'Current updates' : 'Case studies'}</h3><ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null;
+          return items.length ? <div className="r2-context-detail" key={key}>
+            <h4>{key === 'updates' ? 'Current updates' : 'Case studies'}</h4>
+            <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+          </div> : null;
         })}
-      </> : <>
-        <p>{answered} of {state.round.question_limit} questions answered</p>
-        <progress max={state.round.question_limit} value={answered} />
-        {state.results && <p>Round 2 XP <strong>{state.results.totalXP}</strong></p>}
-      </>}
-    </section>
-    {state.round.status === 'LIVE' && current && <form className="panel" onSubmit={submitAnswer}>
-      <h2 className="panel__title">{current.title}</h2>
-      <p>{current.body}</p>
-      <label className="field">Your response<textarea className="input" value={body} maxLength={4000} required onChange={e => setBody(e.target.value)} /></label>
-      <button className="btn btn--primary" disabled={busy || !body.trim()}>Submit response</button>
-    </form>}
+      </section>
+      <section className="poster-card r2-growth-card" aria-labelledby="business-growth-heading">
+        <h3 id="business-growth-heading" className="panel__title">Business Growth</h3>
+        <div className="wallet__big r2-growth-value">
+          {state.results ? <>{state.results.totalXP} <small>XP</small></>
+            : <>{evaluated}<small> / {state.round.question_limit}</small></>}
+        </div>
+        <label className="r2-growth-meter">
+          {state.results ? 'Business growth by earned XP' : 'Business milestones completed'}
+          <progress max={target} value={growth} />
+        </label>
+        <dl className="wallet__facts">
+          <div><dt>Answered</dt><dd>{answered} / {state.round.question_limit}</dd></div>
+          <div><dt>Evaluated</dt><dd>{evaluated}</dd></div>
+        </dl>
+      </section>
+    </div>
+    {current && <>
+      {acknowledged !== current.id && <aside className="r2-crisis-popup" aria-label="Crisis notification">
+        <span className="r2-crisis-mark" aria-hidden="true">!</span>
+        <div className="r2-crisis-message" role="status">
+          <strong>Crisis alert</strong>
+          <p>{current.title}</p>
+        </div>
+        <button type="button" className="btn btn--sm r2-crisis-open" onClick={openCrisis}>Open crisis <Arrow /></button>
+        <button type="button" className="r2-crisis-dismiss" aria-label="Dismiss crisis alert"
+          onClick={() => setAcknowledged(current.id)}>×</button>
+      </aside>}
+      <form className="panel r2-response" onSubmit={submitAnswer} aria-labelledby="active-crisis-heading">
+        <p className="mono-label r2-live-crisis"><span aria-hidden="true">!</span> Live crisis</p>
+        <h3 id="active-crisis-heading" className="panel__title">{current.title}</h3>
+        <p className="r2-question">{current.body}</p>
+        <label className="field">Your response
+          <textarea ref={responseInput} className="input" rows={5} value={body} maxLength={4000} required
+            placeholder="How would your team solve this?"
+            onChange={event => setDraft({ question: current.id, text: event.target.value })} />
+        </label>
+        {failedQuestion === current.id && <Notice kind="err">Your draft is still here. Check the connection or round status, then try again.</Notice>}
+        <button className="btn btn--primary" disabled={busy || !body.trim()}>{busy ? 'Submitting…' : 'Submit response'}</button>
+      </form>
+    </>}
     {state.round.status !== 'ENDED' && (state.round.status !== 'LIVE' || !current) && <section className="panel">
       {state.round.status === 'PAUSED' ? 'The organizer has paused Round 2.' :
         state.round.status === 'DRAFT' ? 'Waiting for the organizer to start Round 2.' :
@@ -172,34 +255,132 @@ function Participant({ state, token, run, busy }: { state: TeamState; token: str
       <p>Final XP <strong>{state.results?.totalXP ?? 0}</strong></p>
       <button className="btn btn--primary" disabled={busy} onClick={() => void run(continueToRoundThree)}>Continue to Round 3</button>
     </section>}
-  </>;
+  </div>;
 }
 
-function Organizer({ state, token, run, busy }: { state: Overview; token: string; run: Run; busy: boolean }) {
-  const [domain, setDomain] = useState('');
+function DomainBoard({ state, post, push, busy }: {
+  state: Overview;
+  post: (path: string, body?: object) => Promise<boolean>;
+  push: (domain: Domain) => void;
+  busy: boolean;
+}) {
+  const status = state.round.status;
+  const canAssign = status !== 'DRAFT' && status !== 'ENDED' && !state.domains.some(domain => domain.triggered);
+  const primary = [1, 2, 3].map(slot => ({
+    slot, domain: state.domains.find(domain => domain.board_slot === slot),
+  }));
+  const cards = [...primary, ...state.domains.filter(domain => !domain.board_slot).map(domain => ({ slot: undefined, domain }))];
+  function move(teamId: string, cardKey: string) {
+    if (!canAssign || busy || !state.leaderboard.some(team => team.id === teamId)) return;
+    if (!cardKey) { void post('admin/domain-board', { action: 'unassign', teamId }); return; }
+    const card = cards.find(({ slot, domain }) => cardKey === (domain?.id ?? String(slot)));
+    if (card) void post('admin/domain-board', {
+      action: 'assign', teamId, domainId: card.domain?.id, slot: card.slot,
+    });
+  }
+
+  return <section className="panel">
+    <h2 className="panel__title">Domain crisis controls</h2>
+    <div className="r2-domain-layout">
+      <div className="r2-domain-cards">
+        {cards.map(({ slot, domain }) => {
+          const key = domain?.id ?? String(slot);
+          const name = domain?.name ?? `Domain ${slot}`;
+          const teams = domain ? state.leaderboard.filter(team => team.domain === domain.name) : [];
+          return <details key={slot ?? key} className="r2-domain-card"
+            onDragOver={event => {
+              if (canAssign && !busy && event.dataTransfer.types.includes('application/x-crisis-team')) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+              }
+            }}
+            onDrop={event => {
+              event.preventDefault();
+              const teamId = event.dataTransfer.getData('application/x-crisis-team');
+              if (teamId) move(teamId, key);
+            }}>
+            <summary><strong>{name}</strong><span>{teams.length} {teams.length === 1 ? 'team' : 'teams'} · {domain?.triggered ? 'Crisis triggered' : 'Ready to set up'}</span></summary>
+            <section aria-label={name}>
+              {status !== 'ENDED' && <form onSubmit={event => {
+                event.preventDefault();
+                const fields = new FormData(event.currentTarget);
+                void post('admin/domain-board', { action: 'rename', domainId: domain?.id, slot, name: fields.get('name') });
+              }}>
+                <label className="field">Domain name<input key={name} className="input" name="name" defaultValue={name} maxLength={100} required /></label>
+                <button className="btn btn--ghost btn--sm" disabled={busy}>Save name</button>
+              </form>}
+              <h3>Assigned teams</h3>
+              {teams.length ? <ul>{teams.map(team => <li key={team.id}>{team.name} · {team.total_xp} XP</li>)}</ul>
+                : <p className="dim">No teams assigned.</p>}
+              {status !== 'ENDED' && domain && (domain.triggered
+                ? <button className="btn btn--ghost" type="button" disabled={busy || status !== 'LIVE'}
+                  onClick={() => push(domain)}>Push Next Question</button>
+                : <form onSubmit={event => {
+                  event.preventDefault();
+                  const fields = new FormData(event.currentTarget);
+                  void post('admin/questions', { scope: `domain:${domain.id}`, title: fields.get('title'), body: fields.get('body') });
+                }}>
+                  <label className="field">Crisis title<input className="input" name="title" minLength={3} maxLength={160} required /></label>
+                  <label className="field">Opening question<textarea className="input" name="body" minLength={10} maxLength={8000} required /></label>
+                  <button className="btn btn--primary" disabled={busy || status !== 'LIVE' || !teams.length}>Trigger Crisis</button>
+                </form>)}
+            </section>
+          </details>;
+        })}
+      </div>
+      <aside className="r2-roster" aria-labelledby="r2-roster-title">
+        <h3 id="r2-roster-title">Advancing teams</h3>
+        {status === 'DRAFT' ? <p className="dim">Teams appear after you confirm who advances from Round 1.</p>
+          : !state.leaderboard.length ? <p className="dim">No advancing teams.</p>
+          : <>
+            <p className="dim">{canAssign ? 'Drag a team onto a domain card or choose its domain below.' : 'Team assignments are locked.'}</p>
+            <ul>
+              {state.leaderboard.map(team => {
+                const assigned = state.domains.find(domain => domain.name === team.domain);
+                return <li key={team.id} draggable={canAssign && !busy}
+                  onDragStart={event => {
+                    event.dataTransfer.setData('application/x-crisis-team', team.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}>
+                  <strong>{team.name}</strong>
+                  {canAssign ? <select className="input" aria-label={`Domain for ${team.name}`}
+                    value={assigned?.id ?? ''} disabled={busy} onChange={event => move(team.id, event.target.value)}>
+                    <option value="">Unassigned</option>
+                    {cards.map(({ domain, slot }) => <option key={domain?.id ?? slot} value={domain?.id ?? String(slot)}>
+                      {domain?.name ?? `Domain ${slot}`}
+                    </option>)}
+                  </select> : <span>{team.domain ?? 'Unassigned'}</span>}
+                </li>;
+              })}
+            </ul>
+          </>}
+      </aside>
+    </div>
+  </section>;
+}
+
+function Organizer({ state, token, run, busy, onRoundThree }: {
+  state: Overview; token: string; run: Run; busy: boolean; onRoundThree?: () => void;
+}) {
   const [accountMessage, setAccountMessage] = useState('');
   const post = (path: string, body: unknown = {}) => run(() => api(path, token, body));
   const status = state.round.status;
-  const scopeId = domain || state.domains[0]?.id || '';
+  const canConfigureDomains = status !== 'ENDED' && !state.domains.some(domain => domain.triggered);
+  const outstanding = state.evaluations.filter(evaluation => evaluation.status !== 'COMPLETE').length;
   async function startRoundThree() {
-    await request('/api/round/start-from-round2', token, {});
-    openRoundThree();
-  }
-  function openRoundThree() {
-    sessionStorage.setItem(ADMIN_TOKEN, `r2.${token}`);
-    location.hash = '#/admin';
+    await request('/api/round/start-from-round2', await sessionAccessToken(token), {});
+    onRoundThree?.();
   }
   return <>
-    <HuntControls token={token} />
     <section className="panel">
       <h2 className="panel__title">Organizer dashboard</h2>
       <p>Round 2 · {status}</p>
       {!state.aiConfigured && <Notice kind="err">The AI provider is unconfigured. Submitted answers will wait for evaluation.</Notice>}
       <div className="row">
-        {status === 'DRAFT' && <button className="btn btn--primary" disabled={busy} onClick={() => void post('admin/round/start')}>Start Round 2</button>}
+        {status === 'DRAFT' && <p className="dim">To open Round 2, confirm the advancing teams in the Round 1 admin tab.</p>}
         {status === 'LIVE' && <button className="btn btn--ghost" disabled={busy} onClick={() => void post('admin/round/pause')}>Pause</button>}
         {status === 'PAUSED' && <button className="btn btn--ghost" disabled={busy} onClick={() => void post('admin/round/resume')}>Resume</button>}
-        {(status === 'LIVE' || status === 'PAUSED') && <button className="btn btn--danger" disabled={busy} onClick={() => {
+        {(status === 'LIVE' || status === 'PAUSED') && <button className="btn btn--danger" disabled={busy || outstanding > 0} onClick={() => {
           if (confirm('End Round 2 and start Round 3 from final XP?')) {
             void run(async () => {
               await api('admin/round/end', token, {});
@@ -209,33 +390,17 @@ function Organizer({ state, token, run, busy }: { state: Overview; token: string
         }}>End Round 2</button>}
         {status === 'ENDED' && <>
           <button className="btn btn--primary" disabled={busy} onClick={() => void run(startRoundThree)}>Start Round 3 from final XP</button>
-          <button className="btn btn--ghost" onClick={openRoundThree}>Round 3 controls</button>
+          <button className="btn btn--ghost" onClick={onRoundThree}>Round 3 controls</button>
         </>}
       </div>
+      {outstanding > 0 && <p>Finish {outstanding} outstanding {outstanding === 1 ? 'evaluation' : 'evaluations'} before ending Round 2.</p>}
     </section>
-    {status !== 'ENDED' && <section className="panel">
-      <h2 className="panel__title">Domain crisis controls</h2>
-      <form onSubmit={event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        void post('admin/questions', { scope: `domain:${scopeId}`, title: data.get('title'), body: data.get('body') });
-      }}>
-        <label className="field">Domain<select className="input" value={scopeId} onChange={e => setDomain(e.target.value)} required>
-          {!state.domains.length && <option value="">Add a domain first</option>}
-          {state.domains.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select></label>
-        <label className="field">Crisis title<input className="input" name="title" minLength={3} maxLength={160} required /></label>
-        <label className="field">Opening question<textarea className="input" name="body" minLength={10} maxLength={8000} required /></label>
-        <div className="row">
-          <button className="btn btn--primary" disabled={busy || !scopeId || status !== 'LIVE'}>Trigger Crisis</button>
-          <button className="btn btn--ghost" type="button" disabled={busy || !scopeId || status !== 'LIVE'}
-            onClick={() => void run(async () => {
-              const result = await api<{ released: number }>(`admin/push/${scopeId}`, token, {});
-              if (!result.released) throw new Error('This domain has no follow-up ready to reveal yet.');
-            })}>Push Next Question</button>
-        </div>
-      </form>
-    </section>}
+    <DomainBoard state={state} post={post} busy={busy} push={domain => {
+      void run(async () => {
+        const result = await api<{ released: number }>(`admin/push/${domain.id}`, token, {});
+        if (!result.released) throw new Error(`No follow-up is ready for ${domain.name} yet.`);
+      });
+    }} />
     {status !== 'ENDED' && <form className="panel" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
@@ -252,20 +417,12 @@ function Organizer({ state, token, run, busy }: { state: Overview; token: string
       ))}
       <label className="field">Question generation prompt<textarea className="input" name="generationPrompt" defaultValue={state.prompts?.generation_prompt ?? ''} /></label>
       <label className="field">Scoring prompt<textarea className="input" name="scoringPrompt" defaultValue={state.prompts?.scoring_prompt ?? ''} /></label>
-      <p><label><input type="checkbox" name="showXp" defaultChecked={state.round.show_xp} /> Show XP live to teams and on the event leaderboard</label></p>
+      <p><label><input type="checkbox" name="showXp" defaultChecked={state.round.show_xp} /> Show live XP to each team</label></p>
       <button className="btn btn--primary" disabled={busy}>Save settings</button>
     </form>}
-    {status === 'DRAFT' && <section className="panel">
-      <h2 className="panel__title">Domains and teams</h2>
-      <form onSubmit={event => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const data = new FormData(form);
-        void post('admin/domains', { name: data.get('name') }).then(ok => { if (ok) form.reset(); });
-      }}>
-        <label className="field">New domain name<input className="input" name="name" maxLength={100} required /></label>
-        <button className="btn btn--ghost" disabled={busy}>Add domain</button>
-      </form>
+    {canConfigureDomains && <section className="panel">
+      <h2 className="panel__title">Team business context</h2>
+      <p className="dim">Add the team’s background, updates, and case study before the first crisis.</p>
       <form onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -300,19 +457,34 @@ function Organizer({ state, token, run, busy }: { state: Overview; token: string
           <option value="">Choose a team</option>
           {state.leaderboard.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
         </select></label>
-        <label className="field">Sign-in email<input className="input" type="email" name="email" maxLength={320} autoComplete="off" required /></label>
-        <label className="field">Initial password<input className="input" type="password" name="password" minLength={12} maxLength={72} autoComplete="new-password" required /></label>
+        <label className="field">Email or team code<input className="input" type="text" name="email" maxLength={320} autoComplete="off" required /></label>
+        <label className="field">Initial password<input className="input" type="password" name="password" minLength={openPreview ? 1 : 12} maxLength={72} autoComplete="new-password" required /></label>
         <button className="btn btn--primary" disabled={busy}>Create team account</button>
       </form>
       {accountMessage && <Notice kind="ok">{accountMessage}</Notice>}
     </section>}
     <section className="panel">
       <h2 className="panel__title">XP standings</h2>
+      <button className="btn btn--ghost" disabled={busy}
+        onClick={() => void post('admin/publication', { published: !state.round.standings_published })}>
+        {state.round.standings_published ? 'Hide Round 2 standings' : 'Display Round 2 standings'}
+      </button>
+      <a className="btn btn--ghost" href="#/leaderboard" target="_blank" rel="noopener">Open leaderboard</a>
       <ol>{state.leaderboard.map(row => <li key={row.id}>{row.name} · {row.domain || 'Unassigned'} · {row.total_xp} XP</li>)}</ol>
-      {state.failed.map(answer => <p key={answer.id}>
-        Evaluation failed for {state.leaderboard.find(team => team.id === answer.team_id)?.name ?? 'team'}{' '}
-        <button className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void post(`admin/retry/${answer.id}`)}>Retry evaluation</button>
-      </p>)}
+    </section>
+    <section className="panel">
+      <h2 className="panel__title">Answer evaluations</h2>
+      {!state.evaluations.length && <p className="dim">No answers have been submitted.</p>}
+      {state.evaluations.length > 0 && <ul>{state.evaluations.map(evaluation => (
+        <li key={evaluation.id}>
+          <strong>{evaluation.team}</strong> · {evaluation.question} · {evaluation.status.toLowerCase()}
+          {evaluation.score && <div>
+            {evaluation.score.xp} XP · Creativity {evaluation.score.creativity}/10 · Accuracy {evaluation.score.accuracy}/10 · Conciseness {evaluation.score.conciseness}/10
+          </div>}
+          {evaluation.status === 'FAILED' && <button className="btn btn--ghost btn--sm" disabled={busy}
+            onClick={() => void post(`admin/retry/${evaluation.id}`)}>Retry evaluation</button>}
+        </li>
+      ))}</ul>}
     </section>
   </>;
 }

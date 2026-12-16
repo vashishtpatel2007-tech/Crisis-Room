@@ -46,6 +46,9 @@ export interface RoundState {
   started: boolean;
   closed: boolean;
   published: boolean;
+  baseAmount?: number;
+  bonusPool?: number;
+  coinsPerXp?: number | null;
   isOrganizer: boolean;
   pitch: Pitch | null;
   teams: ResultRow[];

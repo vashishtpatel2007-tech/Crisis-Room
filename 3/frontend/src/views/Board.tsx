@@ -1,3 +1,4 @@
+import { openPreview } from '../../../../EventSession';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { Credits, Eyebrow, LiveTag, Marquee, Notice } from '../../../../ui';
@@ -7,7 +8,7 @@ import { useResults } from '../lib/useResults';
 import { Leaderboard } from './Leaderboard';
 
 export function Board() {
-  const [token] = useState(() => store.get(ADMIN_TOKEN, sessionStorage) ?? undefined);
+  const [token] = useState(() => openPreview ? undefined : store.get(ADMIN_TOKEN, sessionStorage) ?? undefined);
   const live = useResults(token);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

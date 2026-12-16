@@ -1,3 +1,4 @@
+import { sessionAccessToken } from '../../../../EventSession';
 import { config, fmt } from '../config';
 import { mockFetch } from './mockServer';
 import type { BidReceipt, BidRecord, BudgetInfo, CapDetail, RosterEntry, RoundState, StartedTeam } from './types';
@@ -46,7 +47,7 @@ interface Req {
 async function request<T>(path: string, { method = 'GET', token, body, headers = {} }: Req = {}): Promise<T> {
   const h: Record<string, string> = { ...headers };
   if (body !== undefined) h['Content-Type'] = 'application/json';
-  if (token) h['Authorization'] = `Bearer ${token}`;
+  if (token) h['Authorization'] = `Bearer ${token.startsWith('r2.') ? `r2.${await sessionAccessToken(token.slice(3))}` : token}`;
 
   const doFetch = config.mock ? mockFetch : fetch;
   let res: Response;
@@ -84,6 +85,7 @@ export const api = {
   state: (token?: string) => request<RoundState>('/api/round/state', { token }),
   setPitch: (token: string, teamId: string | null) =>
     request('/api/admin/pitch', { method: 'POST', token, body: { teamId } }),
+  setBudget: (token: string, baseAmount: number, bonusPool: number) => request('/api/admin/budget-settings', { method: 'POST', token, body: { baseAmount, bonusPool } }),
   closeRound: (token: string) => request<{ closedAt: string }>('/api/admin/close', { method: 'POST', token, body: {} }),
   setPublished: (token: string, published: boolean) =>
     request('/api/admin/leaderboard', { method: 'POST', token, body: { published } }),

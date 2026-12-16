@@ -2,30 +2,47 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client';
 import { DEMO_ROSTER } from '../api/mockServer';
 import type { BidReceipt, BudgetInfo } from '../api/types';
-import { linkRoundThreeTeam, RequestFailure, useEventSession } from '../../../../EventSession';
+import { linkRoundThreeTeam, RequestFailure, SignIn, openPreview, useEventSession } from '../../../../EventSession';
 import { Arrow, Credits, Eyebrow, LiveTag, Notice } from '../../../../ui';
 import { config, fmt } from '../config';
 import { newToken, store, TEAM_TOKEN } from '../lib/session';
 import { useResults } from '../lib/useResults';
 import { Leaderboard } from './Leaderboard';
 
+function PitchExchangeHeading({ children }: { children?: React.ReactNode }) {
+  return <>
+    <div className="page-head">
+      <div><Eyebrow>Round 03</Eyebrow><h1 className="display">Pitch Exchange</h1></div>
+      <div className="page-head__side">
+        {children}
+        {!openPreview && <a className="btn btn--ghost btn--sm" href="#/board">Live board</a>}
+      </div>
+    </div>
+    <p className="dim">Use the Equity Coins earned from Round 2 XP to back the team on stage. Each bid can use up to 30% of your remaining budget.</p>
+  </>;
+}
+
 export function Invest() {
-  const [token, setToken] = useState(() => store.get(TEAM_TOKEN, sessionStorage));
+  const [token, setToken] = useState(() => openPreview ? null : store.get(TEAM_TOKEN, sessionStorage));
   const [kicked, setKicked] = useState<string | null>(null);
-  const { session, endSession } = useEventSession();
+  const { session, endSession, signIn } = useEventSession();
   const eventTeamToken = session?.profile.role === 'TEAM' && !config.mock ? session.accessToken : undefined;
 
   useEffect(() => {
     if (token || !eventTeamToken) return;
     let active = true;
-    void linkRoundThreeTeam(eventTeamToken).then(linked => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const connect = () => linkRoundThreeTeam(eventTeamToken).then(linked => {
       if (active) { setToken(linked); setKicked(null); }
     }).catch((error: unknown) => {
       if (!active) return;
       if (error instanceof RequestFailure && error.status === 401) endSession();
+      if (error instanceof RequestFailure && [401, 403].includes(error.status)) return;
+      timeout = setTimeout(connect, 2000);
       setKicked((error as Error).message);
     });
-    return () => { active = false; };
+    void connect();
+    return () => { active = false; clearTimeout(timeout); };
   }, [endSession, eventTeamToken, token]);
 
   const logout = useCallback((reason?: string) => {
@@ -35,6 +52,14 @@ export function Invest() {
     setKicked(reason ?? null);
   }, [endSession]);
 
+  if (openPreview && !token) return <main className="page"><div className="wrap">
+    <PitchExchangeHeading />
+    {!session ? <SignIn onLogin={signIn} /> : session.profile.role === 'ORGANIZER' ?
+      <a className="btn btn--ghost" href="#/admin">Open event administration</a> :
+      <section className="panel"><p>{kicked || 'Opening the team desk…'}</p>
+      <button className="btn btn--ghost" onClick={() => logout()}>Sign out</button>
+    </section>}
+  </div></main>;
   if (!token)
     return (
       <Login
@@ -72,27 +97,21 @@ function Login({ onLogin, notice }: { onLogin: (token: string) => void; notice: 
 
   return (
     <main className="page">
-      <div className="wrap login">
-        <div className="page-head">
-          <div>
-            <Eyebrow>Team desk</Eyebrow>
-            <h1 className="display">Log in</h1>
-          </div>
-        </div>
+      <div className="wrap">
+        <PitchExchangeHeading />
         <form
-          className="poster-card"
+          className="sign-in-card"
           onSubmit={(e) => {
             e.preventDefault();
             if (value.trim()) tryLogin(value.trim());
           }}
         >
-          <label className="mono-label" htmlFor="team-token">Team access token</label>
-          <p style={{ margin: '6px 0 16px' }}>The organizers gave each team its own token. Paste yours here.</p>
+          <h2 className="panel__title"><label htmlFor="team-token">Team access token</label></h2>
+          <p className="dim">The organizers gave each team its own token. Paste yours here.</p>
           <div className="field">
             <input
               id="team-token"
               className="input"
-              style={{ background: '#fff', color: 'var(--ink)', borderColor: 'var(--ink)' }}
               type="password"
               autoComplete="off"
               placeholder="paste token"
@@ -196,8 +215,10 @@ function Desk({ token, onLogout }: { token: string; onLogout: (reason?: string) 
     await send({ key: newToken(), target: pitch.teamId, name: pitch.name, version: pitch.version, amount: value });
   }
 
+  const submitting = useRef(false);
   async function send(bid: Pending) {
-    if (busy) return;
+    if (submitting.current) return;
+    submitting.current = true;
     setPending(bid);
     store.set(pendingKey, JSON.stringify(bid), sessionStorage);
     setBusy(true);
@@ -223,6 +244,7 @@ function Desk({ token, onLogout }: { token: string; onLogout: (reason?: string) 
       setMsg({ kind: 'err', text: ae.message });
       await Promise.all([loadBudget(), live.refresh()]);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -238,18 +260,11 @@ function Desk({ token, onLogout }: { token: string; onLogout: (reason?: string) 
   return (
     <main className="page">
       <div className="wrap">
-        <div className="page-head">
-          <div>
-            <Eyebrow>Team desk</Eyebrow>
-            <h1 className="display">{budget?.name ?? '…'}</h1>
-          </div>
-          <div className="page-head__side">
-            <LiveTag online={live.online} />
-            <button className="btn btn--ghost btn--sm" onClick={() => onLogout()}>
-              Log out
-            </button>
-          </div>
-        </div>
+        <PitchExchangeHeading>
+          <LiveTag online={live.online} />
+          <button className="btn btn--ghost btn--sm" onClick={() => onLogout()}>Log out</button>
+        </PitchExchangeHeading>
+        {budget && <h2 className="panel__title">{budget.name}</h2>}
         {budgetError && <Notice kind="err">{budgetError}</Notice>}
 
         <div className="desk">
@@ -346,14 +361,14 @@ function Desk({ token, onLogout }: { token: string; onLogout: (reason?: string) 
           </div>
 
           <aside>
-            <section className="panel">
+            {!openPreview && <section className="panel">
               <div className="panel__head">
-                <h2 className="panel__title">Live board</h2>
+                <h2 className="panel__title">Investment standings</h2>
                 <span className="mono-label dim">{fmt(live.total)} invested</span>
               </div>
               {live.published ? <Leaderboard rows={live.teams} flash={live.flash} me={budget?.teamId} highlight={pitch?.teamId} /> :
                 <p className="dim">Leaderboard is hidden until the organizer displays it.</p>}
-            </section>
+            </section>}
             <section className="panel">
               <div className="panel__head">
                 <h2 className="panel__title">Your bids</h2>

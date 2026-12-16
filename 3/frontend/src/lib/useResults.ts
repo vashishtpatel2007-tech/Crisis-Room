@@ -1,3 +1,5 @@
+import { openPreview } from '../../../../EventSession';
+import { io } from 'socket.io-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { RoundState } from '../api/types';
@@ -15,6 +17,7 @@ const empty: RoundState = { started: false, closed: false, published: false, isO
 export function useResults(token?: string) {
   const [snapshot, setSnapshot] = useState<{ token?: string; data: RoundState }>();
   const [online, setOnline] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [moves, setMoves] = useState<Movement[]>([]);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const prev = useRef<Map<string, number> | null>(null);
@@ -52,8 +55,9 @@ export function useResults(token?: string) {
       if (!rows.length) setMoves([]);
       setSnapshot({ token, data });
       setOnline(true);
+      setFailed(false);
     } catch {
-      if (id === requestId.current) setOnline(false);
+      if (id === requestId.current) { setOnline(false); setFailed(true); }
     }
   }, [token]);
 
@@ -65,12 +69,30 @@ export function useResults(token?: string) {
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       await refresh();
-      if (alive) timer = setTimeout(tick, config.pollMs);
+      if (alive) timer = setTimeout(tick, openPreview ? 750 : config.pollMs);
     };
-    tick();
+    void tick();
+    const socket = config.mock || openPreview ? undefined : io((config.apiUrl || location.origin) + '/event-display', {
+      path: '/round2/socket.io', transports: ['polling', 'websocket'],
+    });
+    let events: EventSource | undefined;
+    const fallback = () => {
+      if (!alive || events || typeof EventSource === 'undefined') return;
+      events = new EventSource(config.apiUrl + '/api/round/events');
+      events.addEventListener('open', refresh);
+      events.addEventListener('round-changed', refresh);
+    };
+    // Keep push available while the shared gateway is starting or reconnecting.
+    if (socket) fallback();
+    socket?.on('connect_error', fallback);
+    socket?.on('disconnect', fallback);
+    socket?.on('connect', () => { events?.close(); events = undefined; void refresh(); });
+    socket?.on('round3:changed', refresh);
     return () => {
       alive = false;
       requestId.current++;
+      socket?.disconnect();
+      events?.close();
       clearTimeout(timer);
     };
   }, [refresh]);
@@ -78,5 +100,5 @@ export function useResults(token?: string) {
   const current = snapshot?.token === token ? snapshot?.data : undefined;
   const data = current ?? empty;
   const total = data.teams.reduce((s, t) => s + t.totalInvestment, 0);
-  return { ...data, online: !!current && online, loaded: !!current, moves, flash, total, refresh };
+  return { ...data, online: !!current && online, failed, loaded: !!current, moves, flash, total, refresh };
 }

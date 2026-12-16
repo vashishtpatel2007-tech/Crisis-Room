@@ -1,2 +1,3 @@
-# Example organizer setting. The budget is floor(final Round 2 XP × 20% × coinsPerXp).
-coinsPerXp = 2
+# Editable in event administration until the final XP snapshot allocates wallets.
+baseAmount = 100
+bonusPool = 100

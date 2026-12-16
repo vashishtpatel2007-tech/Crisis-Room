@@ -21,10 +21,12 @@ from typing import Annotated, Iterator
 import psycopg
 from psycopg.rows import dict_row
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from websockets.asyncio.client import connect as open_socket
+from websockets.exceptions import WebSocketException
+from fastapi import WebSocket, WebSocketDisconnect, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import RedirectResponse, JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -37,8 +39,8 @@ MAX_CREDITS = 1_000_000_000_000
 MAX_BID_PERCENT = 30
 XP_CARRYOVER_PERCENT = 20
 ROUND2_PATHS = re.compile(
-    r"(?:health|results|event/progress|auth/(?:session|profile)|team/(?:state|answers)|hunt/(?:overview|current|submit|admin|resource/[0-9]{1,3})"
-    r"|admin/(?:overview|handoff|questions|settings|domains|teams|team-accounts|round/(?:start|pause|resume|end)"
+    r"(?:health|results|event/progress|auth/(?:session|profile|refresh)|team/(?:state|answers)|hunt/(?:overview|setup|current|submit|admin|resource/[0-9]{1,3})"
+    r"|admin/(?:overview|handoff|questions|settings|domains|domain-board|teams|team-accounts|registration|publication|round/(?:start|pause|resume|end)"
     r"|(?:push|retry)/[a-fA-F0-9-]{36}))"
 )
 
@@ -95,7 +97,8 @@ CREATE TABLE IF NOT EXISTS round_state (
     leaderboard_published INTEGER NOT NULL DEFAULT 0,
     xp_snapshot_id TEXT,
     budget_rule TEXT,
-    closed_at TEXT
+    closed_at TEXT,
+    configured_coins_per_xp INTEGER
 );
 INSERT OR IGNORE INTO round_state (id) VALUES (1);
 CREATE TABLE IF NOT EXISTS voided_bids (
@@ -136,6 +139,10 @@ class BidInput(Payload):
 
 class PitchInput(Payload):
     team_id: TeamId | None
+
+
+class CoinRateInput(Payload):
+    coins_per_xp: Annotated[int, Field(strict=True, gt=0, le=MAX_CREDITS)]
 
 
 class PublicationInput(Payload):
@@ -255,17 +262,33 @@ def create_app() -> FastAPI:
 
     def round2_data(path: str, token: str) -> dict:
         status, body, _ = round2_request(round2_origin, "/api/" + path, authorization="Bearer " + token)
+        try:
+            payload = json.loads(body)
+        except (ValueError, TypeError):
+            payload = None
         if status != 200:
-            try:
-                message = json.loads(body).get("message", "Round 2 request failed")
-            except (ValueError, AttributeError):
-                message = "Round 2 request failed"
+            message = next(
+                (payload[key] for key in ("message", "detail") if isinstance(payload.get(key), str)),
+                "Round 2 request failed",
+            ) if isinstance(payload, dict) else "Round 2 request failed"
             raise HTTPException(status, message)
-        return json.loads(body)
+        if not isinstance(payload, dict):
+            raise HTTPException(502, "Round 2 returned an unreadable response")
+        return payload
 
     with config_path.open("rb") as config_file:
         config = tomllib.load(config_file)
     budget_config = (EquityConfig if "coinsPerXp" in config else BudgetConfig).model_validate(config)
+
+    def effective_budget(state):
+        if state["budget_rule"]:
+            rule = json.loads(state["budget_rule"])
+            if "baseAmount" in rule:
+                return BudgetConfig.model_validate(rule)
+            return EquityConfig.model_validate({"coinsPerXp": rule["coinsPerXp"]})
+        if state["configured_coins_per_xp"]:
+            return EquityConfig.model_validate({"coinsPerXp": state["configured_coins_per_xp"]})
+        return budget_config
 
     def is_admin(token: HTTPAuthorizationCredentials | None) -> bool:
         if token is None:
@@ -273,7 +296,9 @@ def create_app() -> FastAPI:
         if token.credentials.startswith("r2."):
             try:
                 return round2_data("auth/profile", token.credentials[3:]).get("role") == "ORGANIZER"
-            except HTTPException:
+            except HTTPException as exc:
+                if exc.status_code >= 500:
+                    raise
                 return False
         return hmac.compare_digest(token_hash(token.credentials), admin_hash)
 
@@ -281,8 +306,22 @@ def create_app() -> FastAPI:
         if not is_admin(token):
             raise unauthorized()
 
+    round_changed = asyncio.Event()
+    event_loop: asyncio.AbstractEventLoop | None = None
+
+    def notify_round_changed():
+        def wake_listeners():
+            nonlocal round_changed
+            previous, round_changed = round_changed, asyncio.Event()
+            previous.set()
+
+        if event_loop is not None:
+            event_loop.call_soon_threadsafe(wake_listeners)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        nonlocal event_loop
+        event_loop = asyncio.get_running_loop()
         if database_url:
             with connect() as db:
                 db.execute("SELECT xp_snapshot_id FROM round_state WHERE id = 1").fetchone()
@@ -306,6 +345,7 @@ def create_app() -> FastAPI:
                     ("round_state", "xp_snapshot_id", "TEXT"),
                     ("round_state", "budget_rule", "TEXT"),
                     ("round_state", "closed_at", "TEXT"),
+                    ("round_state", "configured_coins_per_xp", "INTEGER"),
                 ]
                 for table, column, definition in upgrades:
                     if not any(row["name"] == column for row in db.execute(f"PRAGMA table_info({table})")):
@@ -328,6 +368,24 @@ def create_app() -> FastAPI:
             allow_methods=["GET", "POST"],
             allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
         )
+
+    @app.get("/api/round/events", include_in_schema=False)
+    async def round_events():
+        async def stream():
+            changed = round_changed
+            yield ": connected\n\n"
+            while True:
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=15)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                else:
+                    changed = round_changed
+                    yield "event: round-changed\ndata: {}\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={
+            "X-Accel-Buffering": "no",
+        })
 
     @app.exception_handler(RequestValidationError)
     async def invalid_payload(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -398,20 +456,20 @@ def create_app() -> FastAPI:
                     return snapshot_wallets(db, snapshot_id)
                 raise HTTPException(409, "Round 3 has already started")
 
-            if isinstance(budget_config, EquityConfig):
-                budgets = [int(team.round2_xp * XP_CARRYOVER_PERCENT * budget_config.coins_per_xp // 100)
+            settings = effective_budget(read_state(db))
+            if isinstance(settings, EquityConfig):
+                rate = settings.coins_per_xp
+                budgets = [int(team.round2_xp * XP_CARRYOVER_PERCENT * rate // 100)
                            for team in teams]
                 if max(budgets) > 2 * MAX_CREDITS:
                     raise HTTPException(422, "Starting budget exceeds the supported coin limit")
-                rule = {"carryoverPercent": XP_CARRYOVER_PERCENT, "coinsPerXp": budget_config.coins_per_xp}
+                rule = {"carryoverPercent": XP_CARRYOVER_PERCENT, "coinsPerXp": rate}
             else:
-                if snapshot_id:
-                    raise HTTPException(409, "Configure coinsPerXp for a linked event")
                 highest_xp = max(team.round2_xp for team in teams)
-                budgets = [int(budget_config.base_amount + (
-                    team.round2_xp * budget_config.bonus_pool // highest_xp if highest_xp else 0
+                budgets = [int(settings.base_amount + (
+                    team.round2_xp * settings.bonus_pool // highest_xp if highest_xp else 0
                 )) for team in teams]
-                rule = budget_config.model_dump(by_alias=True)
+                rule = settings.model_dump(by_alias=True)
 
             db.executemany(
                 """INSERT INTO teams (id, name, round2_xp, token_hash, starting_budget, remaining_budget, xp_snapshot_id)
@@ -424,17 +482,22 @@ def create_app() -> FastAPI:
                        (snapshot_id, json.dumps(rule)))
             if snapshot_id:
                 record_handoff(db, snapshot_id)
-                return snapshot_wallets(db, snapshot_id)
+                result = snapshot_wallets(db, snapshot_id)
+            else:
+                result = {"teams": [
+                    {"teamId": team.team_id, "name": team.name, "round2Xp": xp_number(team.round2_xp),
+                     "startingBudget": budget, "remainingBudget": budget}
+                    for team, budget in zip(teams, budgets)
+                ]}
 
-        return {"teams": [
-            {"teamId": team.team_id, "name": team.name, "round2Xp": xp_number(team.round2_xp),
-             "startingBudget": budget, "remainingBudget": budget}
-            for team, budget in zip(teams, budgets)
-        ]}
+        notify_round_changed()
+        return result
 
     @app.post("/api/round/start", status_code=201)
     def start_round(payload: StartRound, token: BearerToken):
         require_admin(token)
+        if database_url or (token is not None and token.credentials.startswith("r2.")):
+            raise HTTPException(403, "Use the finalized Round 2 XP to start a linked event")
         return initialize_round(payload)
 
     def linked_team_token(team_id: str) -> str:
@@ -515,8 +578,21 @@ def create_app() -> FastAPI:
             return {
                 "started": bool(state["started"]), "closed": state["closed_at"] is not None,
                 "published": published, "isOrganizer": organizer,
+                **(effective_budget(state).model_dump(by_alias=True) if organizer else {}),
                 "pitch": pitch, "teams": investment_totals(db) if visible else [],
             }
+
+    @app.post("/api/admin/budget-settings")
+    def set_budget_settings(payload: BudgetConfig | CoinRateInput, token: BearerToken):
+        require_admin(token)
+        with connect() as db, db.begin(write=True):
+            if read_state(db)["started"]:
+                raise HTTPException(409, "The budget formula is locked after budgets are allocated")
+            rule = payload.model_dump(by_alias=True)
+            db.execute("UPDATE round_state SET budget_rule = ?, configured_coins_per_xp = ? WHERE id = 1",
+                       (json.dumps(rule), getattr(payload, "coins_per_xp", None)))
+        notify_round_changed()
+        return rule
 
     @app.post("/api/admin/pitch")
     def set_pitch(payload: PitchInput, token: BearerToken):
@@ -531,11 +607,14 @@ def create_app() -> FastAPI:
                 "SELECT 1 FROM teams WHERE id = ?", (payload.team_id,)
             ).fetchone():
                 raise HTTPException(404, "Pitching team not found")
-            if payload.team_id != state["pitch_team_id"]:
+            changed = payload.team_id != state["pitch_team_id"]
+            if changed:
                 db.execute(
                     "UPDATE round_state SET pitch_team_id = ?, pitch_version = pitch_version + 1 WHERE id = 1",
                     (payload.team_id,),
                 )
+        if changed:
+            notify_round_changed()
         return {"teamId": payload.team_id}
 
     @app.post("/api/admin/close")
@@ -546,12 +625,15 @@ def create_app() -> FastAPI:
             if not state["started"]:
                 raise HTTPException(409, "Start Round 3 before closing it")
             closed_at = state["closed_at"]
-            if closed_at is None:
+            changed = closed_at is None
+            if changed:
                 closed_at = datetime.now(timezone.utc).isoformat()
                 db.execute(
                     """UPDATE round_state SET closed_at = ?, pitch_team_id = NULL, pitch_version = pitch_version + 1
                        WHERE id = 1""", (closed_at,)
                 )
+        if changed:
+            notify_round_changed()
         # Normalize the PostgreSQL datetime and the standalone SQLite value.
         when = closed_at if isinstance(closed_at, datetime) else datetime.fromisoformat(closed_at)
         return {"closedAt": when.astimezone(timezone.utc).isoformat()}
@@ -563,6 +645,7 @@ def create_app() -> FastAPI:
             if not read_state(db)["started"]:
                 raise HTTPException(409, "Start Round 3 before displaying its leaderboard")
             db.execute("UPDATE round_state SET leaderboard_published = ? WHERE id = 1", (int(payload.published),))
+        notify_round_changed()
         return {"published": payload.published}
 
     @app.get("/api/admin/bids")
@@ -586,6 +669,8 @@ def create_app() -> FastAPI:
                     "UPDATE teams SET remaining_budget = remaining_budget + ? WHERE id = ?",
                     (bid["amount"], bid["bidder_id"]),
                 )
+        if inserted.rowcount == 1:
+            notify_round_changed()
         return {"bidId": bid_id, "voided": True}
 
     @app.post("/api/bids", status_code=201)
@@ -633,7 +718,8 @@ def create_app() -> FastAPI:
                    RETURNING id, bidder_id, target_id, amount, remaining_budget""",
                 (bidder["id"], payload.target_team_id, payload.amount, new_remaining, idempotency_key, payload.pitch_version),
             ).fetchone()
-            return bid_response(bid)
+        notify_round_changed()
+        return bid_response(bid)
 
     @app.get("/api/results")
     def results(token: BearerToken):
@@ -649,11 +735,58 @@ def create_app() -> FastAPI:
         )
         return Response(data, status_code=status, headers={"Content-Type": media, "Cache-Control": "no-store"})
 
+    @app.get("/leaderboard", include_in_schema=False)
+    def projector():
+        return RedirectResponse("/#/leaderboard")
+
+    @app.get("/clues/current")
+    async def current_clue(request: Request):
+        return await proxy_round2(request, "/api/clues/current")
+
+    @app.post("/clues/answer")
+    async def answer_clue(request: Request):
+        return await proxy_round2(request, "/api/clues/answer")
+
     @app.api_route("/api/round2/{route:path}", methods=["GET", "POST"], include_in_schema=False)
     async def round2_api(route: str, request: Request):
         if not ROUND2_PATHS.fullmatch(route):
             raise HTTPException(404)
         return await proxy_round2(request, "/api/" + route)
+
+    @app.websocket("/round2/socket.io/")
+    async def socket_upgrade(client: WebSocket):
+        # Keep the upstream fixed. Socket.IO authenticates each private namespace.
+        upstream = re.sub(r"^http", "ws", round2_origin) + "/round2/socket.io/?" + client.url.query
+        try:
+            async with open_socket(upstream, open_timeout=5, close_timeout=1, proxy=None) as peer:
+                await client.accept()
+
+                async def to_nest():
+                    while True:
+                        packet = await client.receive()
+                        if packet["type"] == "websocket.disconnect":
+                            return
+                        await peer.send(packet["text"] if "text" in packet else packet["bytes"])
+
+                async def to_browser():
+                    async for packet in peer:
+                        if isinstance(packet, str):
+                            await client.send_text(packet)
+                        else:
+                            await client.send_bytes(packet)
+
+                tasks = [asyncio.create_task(to_nest()), asyncio.create_task(to_browser())]
+                try:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        except (OSError, WebSocketException, WebSocketDisconnect):
+            pass
+        finally:
+            with suppress(RuntimeError, WebSocketDisconnect):
+                await client.close()
 
     @app.api_route("/round2/socket.io/", methods=["GET", "POST"], include_in_schema=False)
     async def round2_socket(request: Request):

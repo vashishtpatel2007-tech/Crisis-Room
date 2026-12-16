@@ -7,7 +7,10 @@ export default defineConfig({
   build: { outDir: '3/frontend/dist' },
   server: {
     host: true,
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**',
+      '**/private-round1/**', '**/1/operation-blackout/**', '**/2/supabase/**', '**/3/tests/**', '**/3/round3/**'] },
     port: 5173,
-    proxy: { '/api': 'http://127.0.0.1:8000', '/round2/socket.io': 'http://127.0.0.1:8000' },
+    proxy: { '/api': 'http://127.0.0.1:8000', '/clues': 'http://127.0.0.1:8000',
+      '/round2/socket.io': { target: 'http://127.0.0.1:8000', ws: true } },
   },
 });

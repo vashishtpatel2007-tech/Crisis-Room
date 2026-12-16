@@ -1,9 +1,22 @@
 import { Injectable, UnauthorizedException, ForbiddenException, NotFoundException, ConflictException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
+import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 
 export interface SessionRequest { headers: { authorization?: string }; params?: Record<string,string>; }
 type AnswerDto = { questionId: string; body: string; idempotencyKey: string };
 type QuestionDto = { title: string; body: string; scope: string };
+
+export function loginEmail(login: string) {
+  const id = login.trim().toLowerCase();
+  if (id.includes('@')) return id;
+  if (!/^[a-z0-9][a-z0-9_-]{2,31}$/.test(id)) throw new BadRequestException('Use an email or a 3–32 character team code');
+  return id + '@teams.crisisroom.invalid';
+}
+
+type RegistrationChange =
+  | { action: 'rename'; name: string }
+  | { action: 'password'; password: string }
+  | { action: 'delete' };
 
 @Injectable()
 export class CoreService {
@@ -36,6 +49,12 @@ export class CoreService {
     return (data ?? []) as string[];
   }
 
+  async expireHunt() {
+    const { data, error } = await this.serviceClient().rpc('hunt_expire');
+    if (error) throw new ServiceUnavailableException('Could not check the Round 1 deadline');
+    return data === true;
+  }
+
   async eventProgress() {
     const { data, error } = await this.clients().public.rpc('event_progress');
     if (error) throw new ServiceUnavailableException('Event status is unavailable');
@@ -44,12 +63,19 @@ export class CoreService {
 
   async publicResults() {
     const db = this.serviceClient();
-    const { data: round, error } = await db.from('rounds').select('id,status,show_xp')
+    const { data: round, error } = await db.from('rounds').select('id,status,standings_published')
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (error) throw new ServiceUnavailableException(error.message);
-    const teams = round?.status === 'ENDED' ? (await this.finalXp(round.id)).teams
-      : round?.show_xp ? await this.roster() : [];
-    return { status: round?.status ?? 'DRAFT', teams };
+    const teams = !round?.standings_published ? [] : round.status === 'ENDED'
+      ? (await this.finalXp(round.id)).teams : await this.roster();
+    return { status: round?.status ?? 'DRAFT', published: round?.standings_published ?? false, teams };
+  }
+
+  async publishRoundTwo(token: string, published: boolean) {
+    await this.organizer(token);
+    const { error } = await this.userClient(token).rpc('round2_publish_standings', { p_published: published });
+    if (error) throw new BadRequestException(error.message);
+    return { published };
   }
 
   async handoff(token: string) {
@@ -118,6 +144,56 @@ export class CoreService {
     return { url: signed.signedUrl };
   }
 
+  async huntSetup(token: string) {
+    await this.organizer(token);
+    const db = this.serviceClient();
+    const [teams, profiles, members, domains, cases] = await Promise.all([
+      db.from('teams').select('id,name,domain_id').is('archived_at', null).order('name'),
+      db.from('profiles').select('id,team_id').eq('role', 'TEAM'),
+      db.from('team_members').select('team_id,user_id'),
+      db.from('domains').select('id').is('archived_at', null),
+      db.from('business_contexts').select('team_id,background,updates,case_studies'),
+    ]);
+    if ([teams, profiles, members, domains, cases].some(result => result.error || !result.data)) {
+      throw new ServiceUnavailableException('Unable to verify the team roster');
+    }
+    const hasText = (items: unknown) => Array.isArray(items) && items.some(v => typeof v === 'string' && v.trim());
+    const roster = teams.data!;
+    return {
+      count: roster.length,
+      missingLogin: roster.filter(team => !profiles.data!.some(p => p.team_id === team.id &&
+        members.data!.some(m => m.user_id === p.id && m.team_id === team.id))).map(t => t.name),
+      missingDomain: roster.filter(team => !domains.data!.some(d => d.id === team.domain_id)).map(t => t.name),
+      missingContext: roster.filter(team => !cases.data!.some(c => c.team_id === team.id &&
+        c.background?.trim() && hasText(c.updates) && hasText(c.case_studies))).map(t => t.name),
+      aiConfigured: !!process.env.LLM_API_BASE_URL && !!process.env.LLM_API_KEY && !!process.env.LLM_MODEL,
+    };
+  }
+
+  async checkHuntResources(action: string, clues?: { resourceKey?: string; resourceUrl?: string }[]) {
+    if (action !== 'configure' && action !== 'start') return;
+    const db = this.serviceClient();
+    let resources = (clues ?? []).map(c => ({ key: c.resourceKey, url: c.resourceUrl }));
+    if (action === 'start') {
+      const { data, error } = await db.from('hunt_clues').select('resource_key,resource_url');
+      if (error) throw new ServiceUnavailableException('Could not check clue resources');
+      resources = (data ?? []).map(c => ({ key: c.resource_key, url: c.resource_url }));
+    }
+    resources.forEach(({ key, url }, index) => {
+      if (!!key?.trim() === !!url?.trim() || (url && !/^https?:\/\/[^\s]+$/i.test(url))) {
+        throw new BadRequestException(`Clue ${index + 1} needs one resource key or HTTP download URL`);
+      }
+    });
+    const keys = resources.map(c => c.key);
+    const bucket = db.storage.from('crisis-round1-resources');
+    await Promise.all([...new Set(keys)].filter((key): key is string => !!key).map(async key => {
+      const { data } = await bucket.exists(key).catch(() => {
+        throw new ServiceUnavailableException('Could not verify the private clue bundles');
+      });
+      if (!data) throw new BadRequestException('A private clue bundle is missing. Check the resource keys before starting Round 1.');
+    }));
+  }
+
   async hunt(token: string | undefined, operation: 'overview' | 'current' | 'submit' | 'admin', args = {}) {
     const client = token ? this.userClient(token) : this.clients().public;
     const { data, error } = await client.rpc('hunt_' + operation, args);
@@ -132,6 +208,81 @@ export class CoreService {
     if (error) throw new BadRequestException(error.message);
   }
 
+  async changeDomainBoard(token: string, change: {
+    action: 'rename' | 'assign' | 'unassign'; domainId?: string; slot?: number; name?: string; teamId?: string;
+  }) {
+    await this.organizer(token);
+    const { error } = await this.userClient(token).rpc('round2_domain_board_change', {
+      p_action: change.action, p_domain: change.domainId ?? null, p_slot: change.slot ?? null,
+      p_name: change.name ?? null, p_team: change.teamId ?? null,
+    });
+    if (error) throw new BadRequestException(error.message);
+  }
+
+  async registrationStatus(token: string) {
+    await this.organizer(token);
+    const { data, error } = await this.userClient(token).rpc('event_registration_status');
+    if (error) throw new ServiceUnavailableException('Could not load event registration');
+    return data as { open: boolean; teams: { id: string; name: string; position: number }[] };
+  }
+
+  async registerTeam(token: string, name: string, password: string) {
+    const organizer = await this.organizer(token);
+    const teamName = name.trim();
+    if (!teamName || /[@\p{Cc}]/u.test(teamName) || Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('Enter a team name without @ and a password of up to 72 bytes');
+    }
+    const status = await this.registrationStatus(token);
+    if (!status.open) throw new ConflictException('Registration is closed');
+    if (status.teams.some(team => team.name.toLowerCase() === teamName.toLowerCase())) {
+      throw new ConflictException('This team name is already registered');
+    }
+    const { data, error } = await this.serviceClient().auth.admin.createUser({
+      email: `team-${randomUUID().replaceAll("-", "")}@teams.crisisroom.invalid`,
+      password,
+      email_confirm: true,
+      app_metadata: { crisis_registration_name: teamName, crisis_organizer_id: organizer.profile.id },
+    });
+    if (error?.code === 'email_exists' || error?.code === 'user_already_exists') {
+      throw new ConflictException('This team name is already registered');
+    }
+    if (error?.code === 'weak_password') throw new BadRequestException('Choose a stronger password');
+    if (error || !data.user) {
+      const current = await this.registrationStatus(token);
+      if (!current.open) throw new ConflictException('Registration is closed');
+      if (current.teams.some(team => team.name.toLowerCase() === teamName.toLowerCase())) {
+        throw new ConflictException('This team name is already registered');
+      }
+      throw new ServiceUnavailableException('Registration could not be saved. Check the team name and the registration list before retrying.');
+    }
+    return { name: teamName };
+  }
+
+  async manageRegistration(token: string, teamId: string, change: RegistrationChange) {
+    await this.organizer(token);
+    if (change.action === 'password' && Buffer.byteLength(change.password, 'utf8') > 72) {
+      throw new BadRequestException('Use a password of up to 72 bytes');
+    }
+    const { data, error } = await this.userClient(token).rpc('event_registration_manage', {
+      p_team: teamId, p_action: change.action, p_name: change.action === 'rename' ? change.name : null,
+    });
+    if (error?.code === 'PT404') throw new NotFoundException(error.message);
+    if (error?.code === 'PT409' || error?.code === '23505') throw new ConflictException(error.message);
+    if (error?.code === '22023') throw new BadRequestException(error.message);
+    if (error || !data) throw new ServiceUnavailableException('Could not update the registration');
+    if (change.action === 'password') {
+      const { error: authError } = await this.serviceClient().auth.admin.updateUserById(data.accountId, {
+        password: change.password,
+      });
+      if (authError?.code === 'weak_password' || authError?.code === 'same_password') {
+        throw new BadRequestException(authError.message);
+      }
+      if (authError?.status === 404) throw new NotFoundException('Team sign-in account was removed');
+      if (authError) throw new ServiceUnavailableException('Could not reset the team password');
+    }
+    return { name: data.name as string };
+  }
+
   async provisionTeamAccount(token: string, input: { teamId: string; email: string; password: string }) {
     const organizer = await this.organizer(token);
     const db = this.serviceClient();
@@ -140,7 +291,7 @@ export class CoreService {
     if (lookupError) throw new ServiceUnavailableException('Could not verify the event roster');
     if (!team) throw new NotFoundException('This team is not on the active roster');
     const { data, error } = await db.auth.admin.createUser({
-      email: input.email.toLowerCase(),
+      email: loginEmail(input.email),
       password: input.password,
       email_confirm: true,
       app_metadata: { crisis_team_id: team.id, crisis_organizer_id: organizer.profile.id },
@@ -150,7 +301,7 @@ export class CoreService {
     }
     if (error?.code === 'weak_password') throw new BadRequestException('Choose a stronger password');
     if (error || !data.user) throw new ServiceUnavailableException('Could not create the team account');
-    return { teamId: team.id, teamName: team.name, email: data.user.email };
+    return { teamId: team.id, teamName: team.name, email: input.email.trim().toLowerCase() };
   }
 
   async saveTeam(token: string, data: { name: string; domainId: string; background: string; updates: string; caseStudy: string }) {
@@ -168,15 +319,57 @@ export class CoreService {
     const { public: client } = this.clients(); const { data, error } = await client.auth.getUser(token);
     if (error || !data.user) throw new UnauthorizedException('Invalid or expired session');
     const { data: profile, error: e } = await this.admin!.from('profiles').select('id,role,team_id').eq('id', data.user.id).single();
-    if (e || !profile) throw new ForbiddenException('Profile is not provisioned'); return { user: data.user, profile };
+    if (e || !profile) throw new ForbiddenException('Profile is not provisioned');
+    if (profile.role === 'TEAM') await this.requireTeamSession(token);
+    return { user: data.user, profile };
   }
+  private async requireTeamSession(token: string) {
+    const { data, error } = await this.userClient(token).rpc('event_team_session');
+    if (error) throw new ServiceUnavailableException('Could not verify team access');
+    if (data === 'DISABLED') throw new UnauthorizedException('This team did not advance to Round 2');
+    if (data !== 'OK') throw new UnauthorizedException('Sign in again for Round 2');
+  }
+  private async sessionResponse(session: Session) {
+    const { data: profile, error } = await this.serviceClient().from('profiles')
+      .select('role,team_id,display_name').eq('id', session.user.id).single();
+    if (error || !profile) throw new ForbiddenException('Account is not provisioned by an organizer');
+    if (profile.role === 'TEAM') await this.requireTeamSession(session.access_token);
+    return { accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at, profile };
+  }
+
+  private authClient() {
+    this.clients();
+    return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+  }
+
   async login(loginId: string, password: string) {
-    const { public: client } = this.clients(); const { data, error } = await client.auth.signInWithPassword({ email: loginId, password });
-    if (error || !data.session) throw new UnauthorizedException('Invalid login credentials');
-    const { data: profile, error: e } = await this.admin!.from('profiles').select('role,team_id,display_name').eq('id', data.user.id).single();
-    if (e || !profile) throw new ForbiddenException('Account is not provisioned by an organizer');
-    return { accessToken: data.session.access_token, refreshToken: data.session.refresh_token, profile };
+    const id = loginId.trim();
+    const auth = this.authClient().auth;
+    let email: string | null = null;
+    if (id.includes('@')) {
+      if (!/^team-[a-f0-9]{32,40}@teams\.crisisroom\.invalid$/i.test(id)) email = loginEmail(id);
+    } else {
+      const { data, error } = await this.serviceClient().rpc('event_registration_login', { p_name: id });
+      if (error) throw new ServiceUnavailableException('Sign-in service is temporarily unavailable');
+      email = data ?? (/^[a-z0-9][a-z0-9_-]{2,31}$/i.test(id) ? loginEmail(id) : null);
+    }
+    if (email) {
+      const { data, error } = await auth.signInWithPassword({ email, password });
+      if (data.session) return this.sessionResponse(data.session);
+      if (error?.status && error.status >= 500) throw new ServiceUnavailableException('Sign-in service is temporarily unavailable');
+    }
+    throw new UnauthorizedException('Invalid login credentials');
   }
+
+  async refreshSession(refreshToken: string) {
+    const { data, error } = await this.authClient().auth.refreshSession({ refresh_token: refreshToken });
+    if (error?.status && error.status >= 500) throw new ServiceUnavailableException('Sign-in service is temporarily unavailable');
+    if (error || !data.session) throw new UnauthorizedException('Sign in again to continue');
+    return this.sessionResponse(data.session);
+  }
+
   async teamState(token: string) {
     const { profile } = await this.identity(token); if (profile.role !== 'TEAM' || !profile.team_id) throw new ForbiddenException();
     const { data, error } = await this.userClient(token).rpc('team_current_state', { p_team_id: profile.team_id });
@@ -190,15 +383,17 @@ export class CoreService {
   async adminOverview(token: string) {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();
     const db = this.serviceClient();
-    const [overview, domains, config, prompts, failed] = await Promise.all([
+    const [overview, domains, config, prompts] = await Promise.all([
       this.userClient(token).rpc('admin_round_overview'),
-      db.from('domains').select('id,name').is('archived_at', null).order('name'),
+      db.from('domains').select('id,name,board_slot').is('archived_at', null).order('name'),
       db.from('scoring_configs').select('creativity,accuracy,conciseness').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       db.from('ai_prompt_configs').select('generation_prompt,scoring_prompt').eq('scope','GLOBAL').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-      db.from('answers').select('id,team_id').eq('evaluation_status','FAILED'),
     ]);
-    if (overview.error || domains.error || config.error || prompts.error || failed.error) throw new ServiceUnavailableException('Could not load organizer dashboard');
+    if (overview.error || domains.error || config.error || prompts.error) throw new ServiceUnavailableException('Could not load organizer dashboard');
     const state = overview.data;
+    const crises = await db.from('crises').select('teams(domain_id)').eq('round_id', state.round.id);
+    if (crises.error) throw new ServiceUnavailableException('Could not verify domain crises');
+    const started = new Set((crises.data ?? []).flatMap(c => [c.teams].flat().map(t => t?.domain_id)));
     let leaderboard = state.leaderboard;
     if (state.round?.status === 'ENDED') {
       const { teams } = await this.finalXp(state.round.id);
@@ -207,8 +402,8 @@ export class CoreService {
       leaderboard = teams.map(team => ({ id: team.teamId, name: team.name, total_xp: team.round2Xp,
         domain: domainsByTeam.get(team.teamId) ?? null }));
     }
-    return { ...state, leaderboard, domains: domains.data, weights: config.data, prompts: prompts.data, failed: failed.data,
-      aiConfigured: !!process.env.LLM_API_KEY && !!process.env.LLM_MODEL };
+    return { ...state, leaderboard, domains: (domains.data ?? []).map(d => ({ ...d, triggered: started.has(d.id) })), weights: config.data, prompts: prompts.data,
+      aiConfigured: !!process.env.LLM_API_BASE_URL && !!process.env.LLM_API_KEY && !!process.env.LLM_MODEL };
   }
   async createQuestion(token: string, dto: QuestionDto) {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();

@@ -14,7 +14,11 @@
     "dev:event": "vite --config event.vite.config.ts",
     "dev:event:mock": "vite --config event.vite.config.ts --mode mock",
     "build:event": "tsc --noEmit -p event.tsconfig.json && vite build --config event.vite.config.ts",
-    "test:event": "npm run build:event && playwright test 3/frontend/e2e"
+    "test:event": "npm run build:event && playwright test 3/frontend/e2e",
+    "start:event": "concurrently -k -n event-api,event-web \"node 2/backend/dist/main.js\" \"sh -c '${ROUND3_PYTHON:-.venv/bin/python} -m uvicorn 3.round3.api:create_app --factory --timeout-graceful-shutdown 5 --port ${EVENT_PORT:-8000}'\"",
+    "check:event": "node event-check.mjs",
+    "test:live": "npm run build -w 2/backend && node 3/tests/live-event.mjs",
+    "start:open": "npm run build:event && \"${ROUND3_PYTHON:-.venv/bin/python}\" open_preview.py"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

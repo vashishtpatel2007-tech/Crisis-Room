@@ -36,7 +36,7 @@ function setup(reply: (input: Record<string, unknown>) => unknown) {
   });
   const core = { serviceClient: () => ({ rpc, from }) } as unknown as CoreService;
   const llm = { json: jest.fn(async (_system, input) => reply(input)) };
-  const gateway = { changed: jest.fn() };
+  const gateway = { changed: jest.fn(), standingsChanged: jest.fn() };
   const service = new AiService(core, llm as unknown as LlmClient, gateway as unknown as Round2Gateway);
   const evaluate = (service as unknown as { evaluate: (id: string) => Promise<void> }).evaluate.bind(service);
   return { evaluate, rpc, llm, gateway, from };
@@ -61,6 +61,7 @@ describe('Round 2 evaluation and generation', () => {
       p_next: { title: 'Escrow costs', question: 'Which escrow fee would your suppliers accept?' },
     }));
     expect(context.gateway.changed).toHaveBeenCalledWith(['atlas']);
+    expect(context.gateway.standingsChanged).toHaveBeenCalledTimes(1);
     expect(context.from).toHaveBeenCalledWith('round2_evaluation_inputs');
     expect(context.from).not.toHaveBeenCalledWith('scoring_configs');
     expect(context.from).not.toHaveBeenCalledWith('ai_prompt_configs');

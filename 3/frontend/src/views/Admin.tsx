@@ -75,9 +75,9 @@ function download(rows: Row[], started: StartedTeam[]) {
   URL.revokeObjectURL(a.href);
 }
 
-export function Admin() {
+export function Admin({ eventToken }: { eventToken?: string }) {
   const [adminToken, setAdminToken] = useState(() => store.get(ADMIN_TOKEN, sessionStorage) ?? (config.mock ? MOCK_ADMIN_TOKEN : ''));
-  const token = adminToken.trim();
+  const token = eventToken ?? adminToken.trim();
   const live = useResults(token || undefined);
   const [rows, setRows] = useState<Row[]>(() =>
     config.mock ? DEMO_ROSTER.map((r) => ({ teamId: r.teamId, name: r.name, xp: String(r.round2Xp), token: r.token })) : [blank(), blank()],
@@ -133,6 +133,12 @@ export function Admin() {
     }
   }
 
+  function endRound() {
+    if (window.confirm('End Round 3? This closes bidding for every team and locks the investment totals.')) {
+      void command(() => api.closeRound(token));
+    }
+  }
+
   async function start() {
     const v = validate(rows, token);
     setErrs(v);
@@ -161,8 +167,8 @@ export function Admin() {
   const startedBy = new Map((started ?? []).map((s) => [s.teamId, s]));
 
   return (
-    <main className="page">
-      <div className="wrap">
+    <div>
+      <div>
         <div className="page-head">
           <div>
             <Eyebrow>Organizer console</Eyebrow>
@@ -174,7 +180,7 @@ export function Admin() {
           </div>
         </div>
 
-        <section className="panel">
+        {!eventToken && <section className="panel sign-in-card">
           <div className="panel__head">
             <h2 className="panel__title">
               <span className="step-no">01</span>Organizer token
@@ -195,9 +201,9 @@ export function Admin() {
             />
           </div>
           {token && live.loaded && !live.isOrganizer && <Notice kind="err">Organizer token rejected.</Notice>}
-        </section>
+        </section>}
 
-        <section className="panel">
+        {!eventToken && <section className="panel">
           <div className="panel__head">
             <h2 className="panel__title">
               <span className="step-no">02</span>Final Round 2 roster
@@ -305,7 +311,31 @@ export function Admin() {
             {roundLive && !started && <span className="mono-label dim">A round is already running on this server.</span>}
           </div>
           {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-        </section>
+        </section>}
+
+        {eventToken && !live.started && <section className="panel">
+          <p>Round 3 opens after Round 2 XP is finalized. Start or retry the handoff from the Round 2 tab.</p>
+          {live.isOrganizer && <form key={`${live.baseAmount}-${live.bonusPool}`} onSubmit={event => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void command(() => api.setBudget(token, Number(data.get('baseAmount')), Number(data.get('bonusPool'))));
+          }}>
+            <h2 className="panel__title">Starting budgets</h2>
+            <p>Each team receives the base amount plus its share of the bonus. The highest XP earns the full bonus. If all teams score zero, everyone receives the base amount.</p>
+            {live.coinsPerXp != null && <Notice kind="err">The previous XP conversion is active. Save these amounts to switch to scaled budgets.</Notice>}
+            <div className="row">
+              <label className="field">Base amount (EC)
+                <input className="input" type="number" name="baseAmount" min={0} max={1000000000000} step={1} required defaultValue={live.baseAmount ?? 100} />
+              </label>
+              <label className="field">Bonus pool (EC)
+                <input className="input" type="number" name="bonusPool" min={1} max={1000000000000} step={1} required defaultValue={live.bonusPool ?? 100} />
+              </label>
+            </div>
+            <button className="btn btn--primary" disabled={!live.online || commandBusy}>Save starting budgets</button>
+            {live.baseAmount != null && <p className="dim">Saved budget range {live.baseAmount}–{live.baseAmount + (live.bonusPool ?? 0)} EC</p>}
+          </form>}
+          {commandError && <Notice kind="err">{commandError}</Notice>}
+        </section>}
 
         {canMonitor && !live.closed && <section className="panel">
           <div className="panel__head">
@@ -321,19 +351,29 @@ export function Admin() {
               onClick={() => command(() => api.setPitch(token, selectedPitch))}>Open Pitch</button>
             <button className="btn btn--ghost" disabled={!live.pitch || commandBusy || !live.online}
               onClick={() => command(() => api.setPitch(token, null))}>Close Bidding</button>
-            <button className="btn btn--danger" disabled={commandBusy || !live.online} onClick={() => {
-              if (window.confirm('End Round 3 and finalize the investment totals?')) void command(() => api.closeRound(token));
-            }}>End Round 3</button>
           </div>
+        </section>}
+
+        {canMonitor && <section className="panel" aria-labelledby="finish-round-3">
+          <h2 className="panel__title" id="finish-round-3">Finish Round 3</h2>
+          {live.closed ? <p role="status">Bidding is closed and investment totals are final.</p> : <>
+            <p>End bidding for all teams and lock the investment totals.</p>
+            <button type="button" className="btn btn--danger" disabled={commandBusy || !live.online}
+              onClick={endRound}>End Round 3</button>
+          </>}
           {commandError && <Notice kind="err">{commandError}</Notice>}
         </section>}
 
         {canMonitor && <section className="panel">
           <div className="panel__head">
             <h2 className="panel__title"><span className="step-no">04</span>Organizer standings</h2>
-            <a className="btn btn--ghost btn--sm" href="#/board">
-              Open big screen <Arrow />
-            </a>
+            <div className="row">
+              <button className="btn btn--primary btn--sm" disabled={commandBusy || !live.online}
+                onClick={() => command(() => api.setPublished(token, !live.published))}>
+                {live.published ? 'Hide Round 3 standings' : 'Display Round 3 standings'}
+              </button>
+              <a className="btn btn--ghost btn--sm" href={eventToken ? "#/leaderboard" : "#/board"} target={eventToken ? "_blank" : undefined} rel={eventToken ? "noopener" : undefined}>Open big screen <Arrow /></a>
+            </div>
           </div>
           <Leaderboard rows={live.teams} flash={live.flash} />
         </section>}
@@ -361,7 +401,7 @@ export function Admin() {
           </ul>
         </section>}
 
-        {config.mock && (
+        {config.mock && !eventToken && (
           <section className="panel">
             <div className="panel__head">
               <h2 className="panel__title">Demo controls</h2>
@@ -391,6 +431,6 @@ export function Admin() {
           </section>
         )}
       </div>
-    </main>
+    </div>
   );
 }
