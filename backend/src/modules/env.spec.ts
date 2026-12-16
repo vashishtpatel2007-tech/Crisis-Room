@@ -63,7 +63,7 @@ describe('validateEnvironment', () => {
       LLM_API_KEY: 'key',
       LLM_API_BASE_URL: '',
       LLM_MODEL: '',
-    })).toThrow('Configure LLM_API_KEY, LLM_API_BASE_URL and LLM_MODEL together');
+    })).toThrow('Configure LLM_API_KEY and LLM_MODEL together');
   });
 
   it('throws in production when LLM keys missing', () => {
@@ -75,7 +75,7 @@ describe('validateEnvironment', () => {
         LLM_API_KEY: '',
         LLM_API_BASE_URL: '',
         LLM_MODEL: '',
-      })).toThrow('Production requires one Grok API key or LLM_API_KEY, LLM_API_BASE_URL and LLM_MODEL');
+      })).toThrow('Production requires a configured LLM provider');
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

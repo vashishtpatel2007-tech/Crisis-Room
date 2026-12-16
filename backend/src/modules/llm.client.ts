@@ -21,7 +21,13 @@ export class LlmClient {
 
   async json<T>(system: string, payload: unknown): Promise<T> {
     const grok = this.grokProviders();
-    if (grok.length) {
+    const providerMode = (process.env.LLM_PROVIDER || 'auto').trim().toLowerCase();
+    const genericKey = process.env.LLM_API_KEY?.trim();
+    const genericModel = process.env.LLM_MODEL?.trim();
+    const useGeneric = providerMode === 'generic' || (providerMode === 'auto' && Boolean(genericKey && genericModel));
+    if (providerMode !== 'auto' && providerMode !== 'generic' && providerMode !== 'grok') throw new ServiceUnavailableException('LLM_PROVIDER must be auto, generic, or grok');
+    if (providerMode === 'grok' && !grok.length) throw new ServiceUnavailableException('LLM_PROVIDER=grok requires at least one GROK_API_KEY_1..4');
+    if (!useGeneric && grok.length) {
       const failures: string[] = [];
       for (const provider of grok) {
         try { return await this.request<T>(provider, system, payload, Number(process.env.GROK_TIMEOUT_MS || 12000)); }
@@ -30,8 +36,8 @@ export class LlmClient {
       throw new ServiceUnavailableException(`All ${grok.length} configured Grok provider(s) failed in order: ${failures.join('; ')}`);
     }
 
-    const key = process.env.LLM_API_KEY;
-    const model = process.env.LLM_MODEL;
+    const key = genericKey;
+    const model = genericModel;
     if (!key || !model) throw new ServiceUnavailableException('Configure at least one GROK_API_KEY_1..4, or LLM_API_KEY and LLM_MODEL');
     try { return await this.request<T>({
       key,
@@ -60,7 +66,10 @@ export class LlmClient {
           ],
         }),
       });
-      if (!response.ok) throw new Error(`LLM provider returned HTTP ${response.status}`);
+      if (!response.ok) {
+        const detail = (typeof response.text === 'function' ? await response.text().catch(() => '') : '').slice(0, 500).replace(/\s+/g, ' ').trim();
+        throw new Error(`LLM provider returned HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+      }
       const result = await response.json() as ChatResponse;
       const content = result.choices?.[0]?.message?.content;
       if (!content) throw new Error('LLM response did not contain JSON content');

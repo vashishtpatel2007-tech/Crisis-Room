@@ -7,6 +7,10 @@ import { QuestionGenService } from './question-gen.service';
 
 type Evaluated = { creativity:number; accuracy:number; conciseness:number; reasoning:{creativity:string;accuracy:string;conciseness:string}; mistakes:string[]; followUpRecommended:boolean; difficultyRecommendation:string };
 
+export function scoringRequestPayload(input:{team:unknown;context:unknown;question:unknown;answer:string;history:unknown;runningXP:number;previousMistakes:string[];weights:unknown}) {
+  return {team:input.team,context:input.context,question:input.question,answer:input.answer,history:input.history,runningXP:input.runningXP,previousMistakes:input.previousMistakes,unresolvedIssues:input.previousMistakes,rubric:{scores:'0..10',weights:input.weights}};
+}
+
 @Injectable()
 export class ScoringService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ScoringService.name);
@@ -15,7 +19,7 @@ export class ScoringService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly llm: LlmClient, private readonly live: LiveGateway, private readonly questionGen:QuestionGenService) {
     if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) this.db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession:false } });
   }
-  onModuleInit() { if (this.db) { void this.drain(); this.worker = setInterval(() => void this.drain(), 4000); } }
+  onModuleInit() { if (this.db) { void this.drain(); this.worker = setInterval(() => void this.drain(), Math.max(1000,Number(process.env.SCORING_WORKER_POLL_MS||10000))); } }
   onModuleDestroy() { if (this.worker) clearInterval(this.worker); }
   private requireDb() { if (!this.db) throw new Error('Supabase service client not configured'); return this.db; }
   private async drain() {
@@ -35,7 +39,7 @@ export class ScoringService implements OnModuleInit, OnModuleDestroy {
       try { await this.questionGen.generate(job.answer_id);await db.rpc('complete_followup_generation',{p_answer_id:job.answer_id,p_error:null}); }
       catch(e){this.logger.error(`Follow-up generation ${job.answer_id} failed: ${String(e)}`);await db.rpc('complete_followup_generation',{p_answer_id:job.answer_id,p_error:String(e)});}
     }
-    const {data:finalized}=await db.rpc('finalize_round_if_ready'); if(finalized) this.live.everyone('round:ended',{finalized:true});
+    if((data?.length??0)>0||(jobs?.length??0)>0){const {data:finalized}=await db.rpc('finalize_round_if_ready'); if(finalized) this.live.everyone('round:ended',{finalized:true});}
   }
   async evaluate(answerId:string) {
     const db=this.requireDb();
@@ -57,9 +61,7 @@ export class ScoringService implements OnModuleInit, OnModuleDestroy {
       const weights=scoreConfig??{creativity:.3333,accuracy:.3333,conciseness:.3334};
       const all=prompts??[]; const teamPrompt=all.find(x=>x.scope==='TEAM'&&x.team_id===answer.team_id); const domainPrompt=all.find(x=>x.scope==='DOMAIN'&&x.domain_id===team?.domain_id); const globalPrompt=all.find(x=>x.scope==='GLOBAL');
       const system=[globalPrompt?.scoring_prompt,domainPrompt?.scoring_prompt,teamPrompt?.scoring_prompt,globalPrompt?.difficulty_instructions,domainPrompt?.difficulty_instructions,teamPrompt?.difficulty_instructions].filter(Boolean).join('\n');
-      const result=await this.llm.json<Evaluated>(system||'Evaluate the answer against the supplied business and crisis context. Score creativity, accuracy, and conciseness from 0 to 10. Return JSON with those numeric fields, concise per-dimension reasoning, mistakes (string array), followUpRecommended (boolean), and difficultyRecommendation.',{
-        team,context,question,answer:answer.body,history,runningXP:teamXp?.total_xp??0,previousMistakes:priorMistakes,unresolvedIssues:priorMistakes,rubric:{scores:'0..10',weights},
-      });
+      const result=await this.llm.json<Evaluated>(system||'Evaluate the answer against the supplied business and crisis context. Score creativity, accuracy, and conciseness from 0 to 10. Return JSON with those numeric fields, concise per-dimension reasoning, mistakes (string array), followUpRecommended (boolean), and difficultyRecommendation.',scoringRequestPayload({team,context,question,answer:answer.body,history,runningXP:teamXp?.total_xp??0,previousMistakes:priorMistakes,weights}));
       this.validateEvaluation(result);
       const xp=calculateXp(result,weights);
       const {error:saveError}=await db.rpc('finalize_answer_score',{p_answer_id:answerId,p_creativity:result.creativity,p_accuracy:result.accuracy,p_conciseness:result.conciseness,p_creativity_weight:weights.creativity,p_accuracy_weight:weights.accuracy,p_conciseness_weight:weights.conciseness,p_base_xp:xp,p_reasoning:result.reasoning,p_mistakes:result.mistakes,p_follow_up:result.followUpRecommended,p_difficulty:result.difficultyRecommendation});

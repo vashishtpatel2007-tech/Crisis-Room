@@ -68,6 +68,10 @@ export class CoreService {
     const { profile } = await this.identity(token); if (profile.role !== 'ORGANIZER') throw new ForbiddenException();
     const { data, error } = await this.userClient(token).rpc('organizer_round_action', { p_action: action, p_actor_id: profile.id });
     if (error) throw new BadRequestException(error.message);
+    if (action === 'end') {
+      const { error: finalizeError } = await this.admin!.rpc('finalize_round_if_ready');
+      if (finalizeError) throw new ServiceUnavailableException('Round ended, but finalization could not be checked');
+    }
     this.live.everyone(`round:${action==='end'?'ended':action==='start'?'started':action==='pause'?'paused':'resumed'}`,data);
     return data;
   }

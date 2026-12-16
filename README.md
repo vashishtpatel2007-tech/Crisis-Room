@@ -12,11 +12,11 @@ Responsive business crisis simulation with participant and organizer portals, a 
 - Supabase RLS, audit log, persistent evaluation/generation queues, one-active-question enforcement, due-question scheduler, retry flows, and migrations.
 - Authentication is required everywhere; there is no demo or preview mode.
 - Throttling is sized for event venues where many teams share one IP (global 1000 req/min, login 60 req/min).
-- Setup script, end-to-end smoke test, event reset script, and unit tests (scoring, environment validation, LLM client).
+- Setup script, end-to-end smoke test, event reset script, and unit tests (scoring, environment validation, LLM routing, and scoring request context).
 
 ## Setup
 
-Requirements: Node.js 20+, npm 10+, and a Supabase project. Configure either a Grok failover key or an OpenAI-compatible LLM provider for scoring.
+Requirements: Node.js 20+, npm 10+, and a Supabase project. Configure either the Grok failover pool or an OpenAI-compatible LLM provider for scoring.
 
 1. Copy `.env.example` to `.env` in the repository root and fill in:
 
@@ -27,17 +27,19 @@ Requirements: Node.js 20+, npm 10+, and a Supabase project. Configure either a G
    | `GROK_API_KEY_1` through `GROK_API_KEY_4` | Optional xAI keys tried in order; the next configured key is attempted if a request fails |
    | `GROK_API_BASE_URL`, `GROK_MODEL` | Optional Grok settings; defaults are `https://api.x.ai/v1` and `grok-4.7` |
    | `GROK_TIMEOUT_MS` | Optional per-key timeout, defaults to 12000 ms |
-   | `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL` | Optional fallback provider used when no Grok keys are set |
+   | `LLM_PROVIDER` | `auto` prefers a complete generic configuration; `grok` selects the Grok key pool; `generic` selects `LLM_API_KEY` |
+   | `LLM_API_KEY`, `LLM_API_BASE_URL`, `LLM_MODEL` | Generic OpenAI-compatible provider. For a Groq key use `https://api.groq.com/openai/v1` and a model enabled for your account |
    | `LLM_TIMEOUT_MS` | Generic provider timeout, defaults to 30000 ms |
+   | `SCORING_WORKER_POLL_MS`, `QUESTION_SCHEDULER_POLL_MS` | Optional background polling intervals; defaults are 10000 ms and 5000 ms |
    | `ORG_EMAIL`, `ORG_PASSWORD` | First organizer account (password at least 10 characters) |
    | `FRONTEND_URL`, `VITE_API_URL` | Only if they differ from `http://localhost:5173` and `http://localhost:3000/api` |
 
 2. Install dependencies: `npm install`
 3. Provision the database and first organizer: `npm run setup -w backend`
-   - Applies `supabase/migrations/202612160001_initial_schema.sql`, then `202612160002_live_workflows.sql`, then `supabase/seed.sql` (default DRAFT round and scoring weights).
+   - Applies all SQL migrations in filename order, then `supabase/seed.sql` (default DRAFT round and scoring weights).
    - Creates the organizer in Supabase Auth with a matching `profiles` row (role `ORGANIZER`).
    - Safe to re-run.
-   - Alternatively, paste the SQL files into the Supabase SQL editor in the same order and create the organizer manually.
+   - Alternatively, paste the SQL migrations into the Supabase SQL editor in filename order, then apply the seed and create the organizer manually.
 4. Disable public signup in Supabase Auth settings. Organizers create team accounts from the console. Team users sign in at `/team/login` using the login ID and password their organizer provides.
 5. Run `npm run dev`. The API runs at `localhost:3000`; Vite runs at `localhost:5173`.
 
