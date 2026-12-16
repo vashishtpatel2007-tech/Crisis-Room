@@ -73,6 +73,15 @@ async function main() {
       console.log(`Created organizer user: ${userId}`);
     }
 
+    // Keep bootstrap credentials in sync when setup is re-run. createUser fails
+    // for an existing email, so explicitly update its password and confirmation.
+    const { error: updateUserError } = await admin.auth.admin.updateUserById(userId, {
+      email: orgEmail,
+      password: orgPassword,
+      email_confirm: true,
+    });
+    if (updateUserError) throw new Error(`Could not update organizer credentials: ${updateUserError.message}`);
+
     // Insert profiles row with role ORGANIZER
     const { error: profileError } = await admin.from('profiles').upsert({
       id: userId,
