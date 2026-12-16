@@ -244,7 +244,7 @@ begin
  if auth.uid() is null or not exists(select 1 from profiles where id=auth.uid() and role='ORGANIZER') then raise exception 'forbidden'; end if;
  if p_archive and exists(select 1 from teams where domain_id=p_domain_id and archived_at is null) then raise exception 'reassign or archive teams before archiving this domain'; end if;
  update domains set name=trim(p_name),archived_at=case when p_archive then now() else null end where id=p_domain_id;
- if not found then raise exception 'domain not found'; end if.
+ if not found then raise exception 'domain not found'; end if;
  insert into audit_logs(actor_id,action,entity_type,entity_id) values(p_actor_id,case when p_archive then 'domain.archived' else 'domain.updated' end,'domain',p_domain_id);
  return jsonb_build_object('domainId',p_domain_id,'name',trim(p_name),'archived',p_archive);
 end $$;
